@@ -145,7 +145,6 @@ class AiSecurityService @Inject constructor(
             recommendation = recommendation
         )
     }
-
     private fun parseSecurityReport(text: String): AiSecurityReport {
         val cleaned = text.replace("```", "").trim()
 
@@ -159,7 +158,6 @@ class AiSecurityService @Inject constructor(
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
         }
-
         return AiSecurityReport(
             reportTitle = extractLine("Title") ?: "Security Audit",
             summary = extractLine("Summary") ?: "Report generated.",
@@ -176,7 +174,6 @@ class AiSecurityService @Inject constructor(
                 ?: emptyList()
         )
     }
-
     // =================================================================
     // 4. PRIVATE HELPER UTILITIES
     // =================================================================
@@ -188,7 +185,6 @@ class AiSecurityService @Inject constructor(
             Log.w(TAG, "Evidence file missing or unreadable: $path")
             return null
         }
-
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(path, bounds)
@@ -198,7 +194,6 @@ class AiSecurityService @Inject constructor(
             while (maxDim / sampleSize > 1024) {
                 sampleSize *= 2
             }
-
             val decodeOptions = BitmapFactory.Options().apply {
                 inSampleSize = sampleSize
             }
@@ -208,11 +203,9 @@ class AiSecurityService @Inject constructor(
             null
         }
     }
-
     private fun formatAccessedApps(event: SecurityEvent): String {
         return if (event.accessedApps.isEmpty()) "None" else event.accessedApps.joinToString(", ") { it.appName }
     }
-
     private fun buildVisionPrompt(event: SecurityEvent, appList: String): String {
         return """
             Analyze this security event from my "Who Touched My Phone" app:
@@ -231,7 +224,6 @@ class AiSecurityService @Inject constructor(
             Recommendation: [One actionable security tip]
         """.trimIndent()
     }
-
     private fun buildReportPrompt(userPrompt: String, eventSummary: String): String {
         return """
             User Request: "$userPrompt"
