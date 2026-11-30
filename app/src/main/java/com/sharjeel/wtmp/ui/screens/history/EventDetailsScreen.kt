@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.PersonSearch
@@ -53,6 +54,8 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -71,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -84,10 +88,10 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.sharjeel.wtmp.R
-import com.sharjeel.wtmp.ui.components.BentoCard
 import com.sharjeel.wtmp.model.AiEventAnalysis
 import com.sharjeel.wtmp.model.SecurityEvent
 import com.sharjeel.wtmp.model.SecurityEventType
+import com.sharjeel.wtmp.ui.components.BentoCard
 import com.sharjeel.wtmp.ui.theme.WTMPTheme
 import java.io.File
 import java.text.SimpleDateFormat
@@ -96,7 +100,6 @@ import java.util.Locale
 
 private val EmeraldPrimary = Color(0xFF047857)
 private val EmeraldAction = Color(0xFF0D7A5F)
-private val SwitchActiveGreen = Color(0xFF22C55E)
 private val AlertRed = Color(0xFFEF4444)
 private val DestructiveRed = Color(0xFFDC2626)
 
@@ -117,37 +120,94 @@ private fun DashboardCardSurface(
     )
 }
 
-// =================================================================
-// 1. MAIN SCREEN ENTRY POINT (Stateful Composable)
-// =================================================================
-
 @Composable
 fun EventDetailsScreen(
     eventId: String,
     viewModel: EventDetailsViewModel = hiltViewModel(),
     onNavigateBack: () -> Unit
 ) {
+    val context = LocalContext.current
     val eventState by viewModel.event.collectAsStateWithLifecycle()
     val aiAnalysis by viewModel.aiAnalysis.collectAsStateWithLifecycle()
     val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
+    val knownPersonName by viewModel.knownPersonName.collectAsStateWithLifecycle()
+    val locationInfo by viewModel.locationInfo.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    var resolvedTitle by remember { mutableStateOf<String?>(null) }
+    var resolvedAddress by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(eventId) {
         viewModel.loadEvent(eventId)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.uiMessage.collect { message ->
+            snackbarHostState.showSnackbar(message)
+        }
+    }
+
+    LaunchedEffect(eventState?.id, eventState?.latitude, eventState?.longitude) {
+        val currentEvent = eventState ?: return@LaunchedEffect
+        val eventLat = currentEvent.latitude
+        val eventLng = currentEvent.longitude
+
+        if (eventLat != null && eventLng != null) {
+            val (title, line) = EventLocationHelper.resolveAddress(context, eventLat, eventLng)
+            resolvedTitle = currentEvent.locationName?.takeIf { it.isNotBlank() } ?: title
+            resolvedAddress = line
+        } else if (EventLocationHelper.hasLocationPermission(context)) {
+            val liveLoc = EventLocationHelper.getCurrentLocation(context)
+            if (liveLoc != null) {
+                val (title, line) = EventLocationHelper.resolveAddress(
+                    context,
+                    liveLoc.latitude,
+                    liveLoc.longitude
+                )
+                resolvedTitle = currentEvent.locationName?.takeIf { it.isNotBlank() } ?: title
+                resolvedAddress = line
+            }
+        }
+    }
+
+    val effectiveLocationInfo = remember(locationInfo, eventState, resolvedTitle, resolvedAddress) {
+        val lat = eventState?.latitude ?: locationInfo.latitude
+        val lng = eventState?.longitude ?: locationInfo.longitude
+        val finalTitle = eventState?.locationName?.takeIf { it.isNotBlank() }
+            ?: resolvedTitle
+            ?: locationInfo.title
+        val finalAddress = resolvedAddress?.takeIf { it.isNotBlank() }
+            ?: if (eventState?.latitude != null && eventState?.longitude != null) {
+                String.format(Locale.getDefault(), "%.5f, %.5f", lat, lng)
+            } else {
+                locationInfo.address
+            }
+
+        locationInfo.copy(
+            title = finalTitle,
+            address = finalAddress,
+            latitude = lat,
+            longitude = lng
+        )
     }
 
     EventDetailsContent(
         event = eventState,
         aiAnalysis = aiAnalysis,
         isAiLoading = isAiLoading,
+        knownPersonName = knownPersonName,
+        locationInfo = effectiveLocationInfo,
+        locationAddressOverride = resolvedAddress,
+        snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
-        onDeleteEvent = { event -> viewModel.deleteEvent(event) },
+        onShareEvent = { evt -> viewModel.shareReport(context, evt) },
+        onOpenMaps = { info -> viewModel.openLocationInMaps(context, info) },
+        onMarkKnownPerson = { name -> viewModel.markAsKnownPerson(name) },
+        onSavePhotos = { evt -> viewModel.savePhotosToGallery(evt) },
+        onDeleteEvent = { evt -> viewModel.deleteEvent(evt) },
         onAnalyzeEvent = { viewModel.analyzeEvent() }
     )
 }
-
-// =================================================================
-// 2. MAIN CONTENT SCREEN (Stateless Composable)
-// =================================================================
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -155,7 +215,20 @@ fun EventDetailsContent(
     event: SecurityEvent?,
     aiAnalysis: AiEventAnalysis?,
     isAiLoading: Boolean,
+    knownPersonName: String? = null,
+    locationInfo: EventLocationInfo = EventLocationInfo(
+        title = "Home",
+        address = "12th Main Road, City Sector",
+        latitude = 31.5204,
+        longitude = 74.3587
+    ),
+    locationAddressOverride: String? = null,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: () -> Unit,
+    onShareEvent: (SecurityEvent) -> Unit = {},
+    onOpenMaps: (EventLocationInfo) -> Unit = {},
+    onMarkKnownPerson: (String) -> Unit = {},
+    onSavePhotos: (SecurityEvent) -> Unit = {},
     onDeleteEvent: (SecurityEvent) -> Unit,
     onAnalyzeEvent: () -> Unit
 ) {
@@ -183,6 +256,7 @@ fun EventDetailsContent(
 
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         topBar = {
             TopAppBar(
                 modifier = Modifier
@@ -231,7 +305,10 @@ fun EventDetailsContent(
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                         modifier = Modifier.padding(end = 8.dp)
                     ) {
-                        IconButton(onClick = { /* Share */ }) {
+                        IconButton(
+                            onClick = { if (event != null) onShareEvent(event) },
+                            enabled = event != null
+                        ) {
                             Icon(
                                 imageVector = Icons.Outlined.IosShare,
                                 contentDescription = "Share",
@@ -283,18 +360,39 @@ fun EventDetailsContent(
                             event.type == SecurityEventType.UNEXPECTED_UNLOCK
                 val statusText = if (isUnlockSuccess) "Device unlocked" else "Failed unlock"
                 val mainTitleText =
-                    if (isUnlockSuccess) "Device unlocked successfully" else "Wrong PIN entered 3 times"
+                    event.deviceState.takeIf { it.isNotBlank() }
+                        ?: if (isUnlockSuccess) "Device unlocked successfully" else "Wrong PIN entered 3 times"
                 val statusColor = if (isUnlockSuccess) EmeraldPrimary else AlertRed
+                val hasEvidencePhoto = !event.evidencePath.isNullOrBlank()
+                val photoCount = if (!event.secondaryEvidencePath.isNullOrBlank()) 2 else if (hasEvidencePhoto) 1 else 2
+
+                val activeLat = event.latitude ?: locationInfo.latitude
+                val activeLng = event.longitude ?: locationInfo.longitude
+                val locationTitle = event.locationName?.takeIf { it.isNotBlank() }
+                    ?: (knownPersonName ?: locationInfo.title)
+                val locationAddress = locationAddressOverride?.takeIf { it.isNotBlank() }
+                    ?: if (event.latitude != null && event.longitude != null) {
+                        "Lat: ${String.format(Locale.getDefault(), "%.5f", event.latitude)}, Long: ${String.format(Locale.getDefault(), "%.5f", event.longitude)}"
+                    } else {
+                        locationInfo.address
+                    }
+
+                val mapTargetInfo = locationInfo.copy(
+                    title = locationTitle,
+                    address = locationAddress,
+                    latitude = activeLat,
+                    longitude = activeLng
+                )
 
                 ReportEvidenceSection(
-                    path = event.evidencePath,
+                    frontPath = event.evidencePath,
+                    backPath = event.secondaryEvidencePath,
                     timestampText = timeLabelFormat.format(Date(event.timestamp)),
-                    selectedIndex = selectedPhotoIndex,
-                    totalPhotos = 2,
+                    selectedIndex = selectedPhotoIndex.coerceIn(0, (photoCount - 1).coerceAtLeast(0)),
+                    totalPhotos = photoCount,
                     onSelectPhoto = { index -> selectedPhotoIndex = index },
                     isDark = isDark
                 )
-
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -376,7 +474,7 @@ fun EventDetailsContent(
                             )
                             ReportDetailRow(
                                 label = "Camera",
-                                value = "Front · 2 photos",
+                                value = "Front · $photoCount ${if (photoCount == 1) "photo" else "photos"}",
                                 valueColor = if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B5563)
                             )
                             HorizontalDivider(
@@ -386,7 +484,7 @@ fun EventDetailsContent(
                             )
                             ReportDetailRow(
                                 label = "Device state",
-                                value = "Locked · 64% battery",
+                                value = event.deviceState.takeIf { it.isNotBlank() } ?: "Locked · 64% battery",
                                 valueColor = Color(0xFF64748B)
                             )
                             HorizontalDivider(
@@ -396,7 +494,7 @@ fun EventDetailsContent(
                             )
                             ReportDetailRow(
                                 label = "Backup",
-                                value = "✓ Google Drive",
+                                value = if (hasEvidencePhoto) "✓ Local Vault" else "✓ Google Drive",
                                 valueColor = EmeraldPrimary
                             )
                         }
@@ -416,7 +514,12 @@ fun EventDetailsContent(
 
                     DashboardCardSurface(cardBg = cardBg) {
                         Column {
-                            LocationMapPreview(isDark = isDark)
+                            LocationMapPreview(
+                                isDark = isDark,
+                                latitude = activeLat,
+                                longitude = activeLng,
+                                onMapClick = { onOpenMaps(mapTargetInfo) }
+                            )
 
                             Row(
                                 modifier = Modifier
@@ -432,7 +535,7 @@ fun EventDetailsContent(
                                     verticalArrangement = Arrangement.spacedBy(2.dp)
                                 ) {
                                     Text(
-                                        text = "Home",
+                                        text = locationTitle,
                                         style = MaterialTheme.typography.bodyLarge.copy(
                                             fontWeight = FontWeight.SemiBold,
                                             fontSize = 15.sp
@@ -440,7 +543,7 @@ fun EventDetailsContent(
                                         color = if (isDark) Color.White else Color(0xFF0F172A)
                                     )
                                     Text(
-                                        text = "12th Main Road, City Sector",
+                                        text = locationAddress,
                                         style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
                                         color = Color(0xFF64748B),
                                         maxLines = 1,
@@ -457,7 +560,7 @@ fun EventDetailsContent(
                                     color = EmeraldPrimary,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { /* Open Maps */ }
+                                        .clickable { onOpenMaps(mapTargetInfo) }
                                         .padding(horizontal = 4.dp, vertical = 4.dp)
                                 )
                             }
@@ -470,7 +573,7 @@ fun EventDetailsContent(
                         QuickActionRow(
                             icon = Icons.Default.PersonAdd,
                             iconBg = EmeraldPrimary,
-                            title = "Mark as known person",
+                            title = knownPersonName?.let { "Known as $it" } ?: "Mark as known person",
                             onClick = { showKnownPersonDialog = true }
                         )
                         HorizontalDivider(
@@ -509,7 +612,7 @@ fun EventDetailsContent(
                 }
 
                 Text(
-                    text = "Report ID WT-20260718-1042 · Recorded by WTMP 3.2.1",
+                    text = "Report ID ${event.id.ifBlank { "WT-20260718-1042" }} · Recorded by WTMP 3.2.1",
                     style = MaterialTheme.typography.bodySmall.copy(
                         fontSize = 12.sp,
                         lineHeight = 17.sp
@@ -544,7 +647,7 @@ fun EventDetailsContent(
 
     if (showDeleteDialog && event != null) {
         DeleteConfirmDialog(
-            photoCount = 2,
+            photoCount = if (!event.evidencePath.isNullOrBlank()) 1 else 2,
             onDismiss = { showDeleteDialog = false },
             onConfirm = {
                 onDeleteEvent(event)
@@ -556,16 +659,23 @@ fun EventDetailsContent(
 
     if (showKnownPersonDialog) {
         MarkKnownPersonDialog(
+            initialName = knownPersonName.orEmpty(),
             onDismiss = { showKnownPersonDialog = false },
-            onConfirm = { showKnownPersonDialog = false }
+            onConfirm = { enteredName ->
+                onMarkKnownPerson(enteredName)
+                showKnownPersonDialog = false
+            }
         )
     }
 
-    if (showSavePhotosDialog) {
+    if (showSavePhotosDialog && event != null) {
         SavePhotosDialog(
-            photoCount = 2,
+            photoCount = if (!event.evidencePath.isNullOrBlank()) 1 else 2,
             onDismiss = { showSavePhotosDialog = false },
-            onConfirm = { showSavePhotosDialog = false }
+            onConfirm = {
+                onSavePhotos(event)
+                showSavePhotosDialog = false
+            }
         )
     }
 }
@@ -1228,10 +1338,11 @@ fun DeleteConfirmDialog(
 
 @Composable
 fun MarkKnownPersonDialog(
+    initialName: String = "",
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var personName by remember { mutableStateOf("") }
+    var personName by remember(initialName) { mutableStateOf(initialName) }
     val isDark = isSystemInDarkTheme()
     val dialogBg = if (isDark) Color(0xFF1E293B) else Color.White
     val textColor = if (isDark) Color.White else Color(0xFF0F172A)
@@ -1417,13 +1528,17 @@ fun SavePhotosDialog(
 
 @Composable
 fun ReportEvidenceSection(
-    path: String?,
+    frontPath: String?,
+    backPath: String?,
     timestampText: String,
     selectedIndex: Int,
     totalPhotos: Int,
     onSelectPhoto: (Int) -> Unit,
     isDark: Boolean
 ) {
+    val activePath = if (selectedIndex == 0) frontPath else (backPath ?: frontPath)
+    val cameraLabel = if (selectedIndex == 0) "Front camera" else "Back camera"
+
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -1436,10 +1551,10 @@ fun ReportEvidenceSection(
             color = if (isDark) Color(0xFF1E293B) else Color(0xFFD1D5DB)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (!path.isNullOrEmpty()) {
+                if (!activePath.isNullOrEmpty() && File(activePath).exists()) {
                     AsyncImage(
-                        model = File(path),
-                        contentDescription = "Intruder photo",
+                        model = File(activePath),
+                        contentDescription = "$cameraLabel photo",
                         modifier = Modifier.fillMaxSize(),
                         contentScale = ContentScale.Crop
                     )
@@ -1456,7 +1571,7 @@ fun ReportEvidenceSection(
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
-                            text = if (selectedIndex == 0) "Photo 1" else "Photo 2",
+                            text = if (selectedIndex == 0) "Front Camera" else "Back Camera",
                             style = MaterialTheme.typography.bodySmall,
                             color = if (isDark) Color(0xFF94A3B8) else Color(0xFF4B5563)
                         )
@@ -1500,7 +1615,7 @@ fun ReportEvidenceSection(
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
-                            text = "Front camera · $timestampText",
+                            text = "$cameraLabel · $timestampText",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Medium,
                                 fontSize = 12.sp
@@ -1515,6 +1630,8 @@ fun ReportEvidenceSection(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             repeat(totalPhotos) { index ->
                 val isSelected = index == selectedIndex
+                val thumbPath = if (index == 0) frontPath else (backPath ?: frontPath)
+
                 Box(
                     modifier = Modifier
                         .size(50.dp)
@@ -1530,9 +1647,9 @@ fun ReportEvidenceSection(
                         .clickable { onSelectPhoto(index) },
                     contentAlignment = Alignment.Center
                 ) {
-                    if (!path.isNullOrEmpty() && index == 0) {
+                    if (!thumbPath.isNullOrEmpty() && File(thumbPath).exists()) {
                         AsyncImage(
-                            model = File(path),
+                            model = File(thumbPath),
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop
@@ -1552,17 +1669,26 @@ fun ReportEvidenceSection(
 }
 
 @Composable
-private fun LocationMapPreview(isDark: Boolean) {
+private fun LocationMapPreview(
+    isDark: Boolean,
+    latitude: Double,
+    longitude: Double,
+    onMapClick: () -> Unit = {}
+) {
     val mapBg = if (isDark) Color(0xFF162032) else Color(0xFFF3F4F6)
     val roadColor = if (isDark) Color(0xFF334155) else Color.White
     val greenBlock = if (isDark) Color(0xFF14532D).copy(alpha = 0.45f) else Color(0xFFDCEEE0)
     val blueBlock = if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.45f) else Color(0xFFDBEAFE)
+    val coordLabel = remember(latitude, longitude) {
+        String.format(Locale.getDefault(), "%.5f, %.5f", latitude, longitude)
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(132.dp)
             .background(mapBg)
+            .clickable(onClick = onMapClick)
     ) {
         Box(
             modifier = Modifier
@@ -1600,6 +1726,35 @@ private fun LocationMapPreview(isDark: Boolean) {
                 .fillMaxSize()
                 .background(roadColor)
         )
+
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(start = 12.dp, top = 12.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.58f))
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.LocationOn,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(12.dp)
+                )
+                Text(
+                    text = coordLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 11.sp
+                    ),
+                    color = Color.White
+                )
+            }
+        }
 
         Box(
             modifier = Modifier
