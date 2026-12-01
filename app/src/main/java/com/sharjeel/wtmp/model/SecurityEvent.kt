@@ -53,6 +53,10 @@ data class SecurityEvent(
     val sessionDuration: String = "0m",
     val deviceState: String = "Locked",
     val evidencePath: String? = null,
+    val secondaryEvidencePath: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationName: String? = null,
     val accessedApps: List<AppUsageInfo> = emptyList()
 )
 
