@@ -33,5 +33,9 @@ data class SecurityEventEntity(
     // =================================================================
 
     val evidencePath: String?,
+    val secondaryEvidencePath: String? = null,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val locationName: String? = null,
     val accessedApps: List<AppUsageInfo>
 )
