@@ -1804,7 +1804,6 @@ fun ReportDetailRow(
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
-
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
