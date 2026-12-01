@@ -87,6 +87,10 @@ class SecurityRepositoryImpl @Inject constructor(
             sessionDuration = sessionDuration,
             deviceState = deviceState,
             evidencePath = evidencePath,
+            secondaryEvidencePath = secondaryEvidencePath,
+            latitude = latitude,
+            longitude = longitude,
+            locationName = locationName,
             accessedApps = accessedApps
         )
     }
@@ -100,6 +104,10 @@ class SecurityRepositoryImpl @Inject constructor(
             sessionDuration = sessionDuration,
             deviceState = deviceState,
             evidencePath = evidencePath,
+            secondaryEvidencePath = secondaryEvidencePath,
+            latitude = latitude,
+            longitude = longitude,
+            locationName = locationName,
             accessedApps = accessedApps
         )
     }
