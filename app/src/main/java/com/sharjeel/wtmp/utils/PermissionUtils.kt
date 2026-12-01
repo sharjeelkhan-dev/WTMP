@@ -112,11 +112,30 @@ object PermissionUtils {
     }
 
     /**
+     * Checks runtime location permissions (FINE or COARSE).
+     */
+    fun hasLocationPermission(context: Context): Boolean {
+        val fineGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_FINE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        val coarseGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+
+        return fineGranted || coarseGranted
+    }
+
+    /**
      * Dynamically builds the list of required manifest permissions based on Android API level.
      */
     fun getRequiredPermissions(): Array<String> {
         val permissions = mutableListOf(
-            Manifest.permission.CAMERA
+            Manifest.permission.CAMERA,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+            Manifest.permission.ACCESS_COARSE_LOCATION
         )
 
         // Android 13 (Tiramisu) - API 33
@@ -132,6 +151,7 @@ object PermissionUtils {
         // Android 14 (Upside Down Cake) - API 34+ Specific Foreground Types
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             permissions.add(Manifest.permission.FOREGROUND_SERVICE_CAMERA)
+            permissions.add(Manifest.permission.FOREGROUND_SERVICE_LOCATION)
             permissions.add(Manifest.permission.FOREGROUND_SERVICE_SPECIAL_USE)
         }
 
