@@ -48,7 +48,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -91,7 +90,6 @@ import com.sharjeel.wtmp.R
 import com.sharjeel.wtmp.model.AiEventAnalysis
 import com.sharjeel.wtmp.model.SecurityEvent
 import com.sharjeel.wtmp.model.SecurityEventType
-import com.sharjeel.wtmp.ui.components.BentoCard
 import com.sharjeel.wtmp.ui.theme.WTMPTheme
 import java.io.File
 import java.text.SimpleDateFormat
@@ -134,8 +132,8 @@ fun EventDetailsScreen(
     val locationInfo by viewModel.locationInfo.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
 
-    var resolvedTitle by remember { mutableStateOf<String?>(null) }
-    var resolvedAddress by remember { mutableStateOf<String?>(null) }
+    var resolvedTitle by remember(eventId) { mutableStateOf<String?>(null) }
+    var resolvedAddress by remember(eventId) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(eventId) {
         viewModel.loadEvent(eventId)
@@ -147,7 +145,7 @@ fun EventDetailsScreen(
         }
     }
 
-    LaunchedEffect(eventState?.id, eventState?.latitude, eventState?.longitude) {
+    LaunchedEffect(eventState?.id, eventState?.latitude, eventState?.longitude, eventState?.locationName) {
         val currentEvent = eventState ?: return@LaunchedEffect
         val eventLat = currentEvent.latitude
         val eventLng = currentEvent.longitude
@@ -156,32 +154,26 @@ fun EventDetailsScreen(
             val (title, line) = EventLocationHelper.resolveAddress(context, eventLat, eventLng)
             resolvedTitle = currentEvent.locationName?.takeIf { it.isNotBlank() } ?: title
             resolvedAddress = line
-        } else if (EventLocationHelper.hasLocationPermission(context)) {
-            val liveLoc = EventLocationHelper.getCurrentLocation(context)
-            if (liveLoc != null) {
-                val (title, line) = EventLocationHelper.resolveAddress(
-                    context,
-                    liveLoc.latitude,
-                    liveLoc.longitude
-                )
-                resolvedTitle = currentEvent.locationName?.takeIf { it.isNotBlank() } ?: title
-                resolvedAddress = line
-            }
+        } else {
+            resolvedTitle = currentEvent.locationName?.takeIf { it.isNotBlank() } ?: "Location unavailable"
+            resolvedAddress = "No GPS coordinates recorded for this event"
         }
     }
 
     val effectiveLocationInfo = remember(locationInfo, eventState, resolvedTitle, resolvedAddress) {
-        val lat = eventState?.latitude ?: locationInfo.latitude
-        val lng = eventState?.longitude ?: locationInfo.longitude
-        val finalTitle = eventState?.locationName?.takeIf { it.isNotBlank() }
+        val currentEvent = eventState
+        val hasSavedCoords = currentEvent?.latitude != null && currentEvent.longitude != null
+        val lat = if (hasSavedCoords) currentEvent.latitude else 0.0
+        val lng = if (hasSavedCoords) currentEvent.longitude else 0.0
+        val finalTitle = currentEvent?.locationName?.takeIf { it.isNotBlank() }
             ?: resolvedTitle
-            ?: locationInfo.title
-        val finalAddress = resolvedAddress?.takeIf { it.isNotBlank() }
-            ?: if (eventState?.latitude != null && eventState?.longitude != null) {
-                String.format(Locale.getDefault(), "%.5f, %.5f", lat, lng)
-            } else {
-                locationInfo.address
-            }
+            ?: "Location unavailable"
+        val finalAddress = if (hasSavedCoords) {
+            resolvedAddress?.takeIf { it.isNotBlank() }
+                ?: String.format(Locale.getDefault(), "%.5f, %.5f", lat, lng)
+        } else {
+            resolvedAddress ?: "No GPS coordinates recorded for this event"
+        }
 
         locationInfo.copy(
             title = finalTitle,
@@ -217,10 +209,10 @@ fun EventDetailsContent(
     isAiLoading: Boolean,
     knownPersonName: String? = null,
     locationInfo: EventLocationInfo = EventLocationInfo(
-        title = "Home",
-        address = "12th Main Road, City Sector",
-        latitude = 31.5204,
-        longitude = 74.3587
+        title = "Location unavailable",
+        address = "No GPS coordinates recorded for this event",
+        latitude = 0.0,
+        longitude = 0.0
     ),
     locationAddressOverride: String? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -366,24 +358,26 @@ fun EventDetailsContent(
                 val hasEvidencePhoto = !event.evidencePath.isNullOrBlank()
                 val photoCount = if (!event.secondaryEvidencePath.isNullOrBlank()) 2 else if (hasEvidencePhoto) 1 else 2
 
-                val activeLat = event.latitude ?: locationInfo.latitude
-                val activeLng = event.longitude ?: locationInfo.longitude
-                val locationTitle = event.locationName?.takeIf { it.isNotBlank() }
-                    ?: (knownPersonName ?: locationInfo.title)
-                val locationAddress = locationAddressOverride?.takeIf { it.isNotBlank() }
-                    ?: if (event.latitude != null && event.longitude != null) {
-                        "Lat: ${String.format(Locale.getDefault(), "%.5f", event.latitude)}, Long: ${String.format(Locale.getDefault(), "%.5f", event.longitude)}"
-                    } else {
-                        locationInfo.address
-                    }
+                val hasSavedCoords = event.latitude != null && event.longitude != null
+                val activeLat = if (hasSavedCoords) event.latitude else null
+                val activeLng = if (hasSavedCoords) event.longitude else null
 
+                val locationTitle = event.locationName?.takeIf { it.isNotBlank() }
+                    ?: if (hasSavedCoords) locationInfo.title else "Location unavailable"
+
+                val locationAddress = if (hasSavedCoords) {
+                    locationAddressOverride?.takeIf { it.isNotBlank() }
+                        ?: "Lat: ${String.format(Locale.getDefault(), "%.5f", activeLat)}, Long: ${String.format(Locale.getDefault(), "%.5f", activeLng)}"
+                } else {
+                    locationAddressOverride?.takeIf { it.isNotBlank() }
+                        ?: "No GPS coordinates recorded for this event"
+                }
                 val mapTargetInfo = locationInfo.copy(
                     title = locationTitle,
                     address = locationAddress,
-                    latitude = activeLat,
-                    longitude = activeLng
+                    latitude = activeLat ?: 0.0,
+                    longitude = activeLng ?: 0.0
                 )
-
                 ReportEvidenceSection(
                     frontPath = event.evidencePath,
                     backPath = event.secondaryEvidencePath,
@@ -518,7 +512,9 @@ fun EventDetailsContent(
                                 isDark = isDark,
                                 latitude = activeLat,
                                 longitude = activeLng,
-                                onMapClick = { onOpenMaps(mapTargetInfo) }
+                                onMapClick = {
+                                    if (hasSavedCoords) onOpenMaps(mapTargetInfo)
+                                }
                             )
 
                             Row(
@@ -551,18 +547,20 @@ fun EventDetailsContent(
                                     )
                                 }
 
-                                Text(
-                                    text = "Open in Maps",
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontSize = 14.sp
-                                    ),
-                                    color = EmeraldPrimary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable { onOpenMaps(mapTargetInfo) }
-                                        .padding(horizontal = 4.dp, vertical = 4.dp)
-                                )
+                                if (hasSavedCoords) {
+                                    Text(
+                                        text = "Open in Maps",
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontSize = 14.sp
+                                        ),
+                                        color = EmeraldPrimary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable { onOpenMaps(mapTargetInfo) }
+                                            .padding(horizontal = 4.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -679,10 +677,6 @@ fun EventDetailsContent(
         )
     }
 }
-
-// =================================================================
-// 3. POP-UPS, DIALOGS & DROPDOWN MENU
-// =================================================================
 
 @Composable
 fun AiAnalysisResultDialogContent(
@@ -1074,166 +1068,6 @@ fun EventMoreOptionsMenu(
 }
 
 @Composable
-fun AiForensicsCard(
-    analysis: AiEventAnalysis?,
-    isLoading: Boolean,
-    onAnalyze: () -> Unit
-) {
-    val isDark = isSystemInDarkTheme()
-    val textColor = if (isDark) Color.White else Color(0xFF0F172A)
-    val mutedColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
-
-    BentoCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(22.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(EmeraldAction.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.AutoAwesome,
-                            contentDescription = null,
-                            tint = EmeraldAction,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    Text(
-                        text = "AI Visual Forensics",
-                        style = MaterialTheme.typography.titleMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
-                        ),
-                        color = textColor
-                    )
-                }
-
-                if (analysis != null && !isLoading) {
-                    Text(
-                        text = "Re-analyze",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        ),
-                        color = EmeraldAction,
-                        modifier = Modifier.clickable(onClick = onAnalyze)
-                    )
-                }
-            }
-
-            if (isLoading) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LinearProgressIndicator(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(CircleShape),
-                        color = EmeraldAction
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Analyzing intruder photo with Gemini AI...",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
-                        color = mutedColor
-                    )
-                }
-            } else if (analysis != null) {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.PersonSearch,
-                            contentDescription = null,
-                            tint = EmeraldAction,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "Subject Identification:",
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 14.sp
-                            ),
-                            color = textColor
-                        )
-                    }
-
-                    Text(
-                        text = analysis.intruderDescription?.ifBlank { null }
-                            ?: "A young adult subject was captured in the frame during credential verification. Front camera photo evidence securely stored.",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 13.sp,
-                            lineHeight = 19.sp
-                        ),
-                        color = textColor.copy(alpha = 0.9f)
-                    )
-
-                    HorizontalDivider(
-                        color = if (isDark) Color(0xFF334155) else Color(0xFFF1F5F9),
-                        thickness = 1.dp
-                    )
-
-                    Text(
-                        text = "Security Analysis: ${analysis.explanation.ifBlank { "Your device was accessed and the front camera captured a photo of the person holding it." }}",
-                        style = MaterialTheme.typography.bodySmall.copy(
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp
-                        ),
-                        color = mutedColor
-                    )
-                }
-            } else {
-                Button(
-                    onClick = onAnalyze,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldAction)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                        tint = Color.White
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Analyze Intruder with AI",
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
-                        ),
-                        color = Color.White
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 fun DeleteConfirmDialog(
     photoCount: Int = 2,
     onDismiss: () -> Unit,
@@ -1522,10 +1356,6 @@ fun SavePhotosDialog(
     }
 }
 
-// =================================================================
-// 4. MODULAR SUB-COMPOSABLES
-// =================================================================
-
 @Composable
 fun ReportEvidenceSection(
     frontPath: String?,
@@ -1671,8 +1501,8 @@ fun ReportEvidenceSection(
 @Composable
 private fun LocationMapPreview(
     isDark: Boolean,
-    latitude: Double,
-    longitude: Double,
+    latitude: Double?,
+    longitude: Double?,
     onMapClick: () -> Unit = {}
 ) {
     val mapBg = if (isDark) Color(0xFF162032) else Color(0xFFF3F4F6)
@@ -1680,7 +1510,11 @@ private fun LocationMapPreview(
     val greenBlock = if (isDark) Color(0xFF14532D).copy(alpha = 0.45f) else Color(0xFFDCEEE0)
     val blueBlock = if (isDark) Color(0xFF1E3A8A).copy(alpha = 0.45f) else Color(0xFFDBEAFE)
     val coordLabel = remember(latitude, longitude) {
-        String.format(Locale.getDefault(), "%.5f, %.5f", latitude, longitude)
+        if (latitude != null && longitude != null) {
+            String.format(Locale.getDefault(), "%.5f, %.5f", latitude, longitude)
+        } else {
+            "No coordinates"
+        }
     }
 
     Box(
@@ -1804,6 +1638,7 @@ fun ReportDetailRow(
             ),
             color = MaterialTheme.colorScheme.onSurface
         )
+
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium.copy(
