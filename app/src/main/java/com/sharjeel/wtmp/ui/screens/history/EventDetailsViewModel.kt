@@ -10,6 +10,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
+import androidx.core.net.toUri
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -36,7 +37,6 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-import androidx.core.net.toUri
 
 data class EventLocationInfo(
     val title: String,
@@ -68,10 +68,10 @@ class EventDetailsViewModel @Inject constructor(
 
     private val _locationInfo = MutableStateFlow(
         EventLocationInfo(
-            title = "Home",
-            address = "12th Main Road, City Sector",
-            latitude = 31.5204,
-            longitude = 74.3587
+            title = "Location unavailable",
+            address = "No GPS coordinates recorded for this event",
+            latitude = 0.0,
+            longitude = 0.0
         )
     )
     val locationInfo: StateFlow<EventLocationInfo> = _locationInfo.asStateFlow()
@@ -127,6 +127,7 @@ class EventDetailsViewModel @Inject constructor(
             } else {
                 _frontPhotoPath.value = null
                 _backPhotoPath.value = null
+                resetLocationInfo()
             }
             updateCurrentIndex()
         }
@@ -188,7 +189,7 @@ class EventDetailsViewModel @Inject constructor(
     fun deleteEvent(event: SecurityEvent) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                listOfNotNull(event.evidencePath, _frontPhotoPath.value, _backPhotoPath.value)
+                listOfNotNull(event.evidencePath, event.secondaryEvidencePath, _frontPhotoPath.value, _backPhotoPath.value)
                     .distinct()
                     .forEach { path ->
                         val file = File(path)
@@ -227,7 +228,7 @@ class EventDetailsViewModel @Inject constructor(
             val savedCount = withContext(Dispatchers.IO) {
                 val paths = listOfNotNull(
                     _frontPhotoPath.value ?: event.evidencePath,
-                    _backPhotoPath.value
+                    _backPhotoPath.value ?: event.secondaryEvidencePath
                 ).distinct()
 
                 var count = 0
@@ -324,7 +325,7 @@ class EventDetailsViewModel @Inject constructor(
             putExtra(Intent.EXTRA_TEXT, summaryText)
         }
 
-        val attachPath = listOfNotNull(_frontPhotoPath.value, _backPhotoPath.value, event.evidencePath)
+        val attachPath = listOfNotNull(_frontPhotoPath.value, _backPhotoPath.value, event.evidencePath, event.secondaryEvidencePath)
             .firstOrNull { it.isNotBlank() && File(it).exists() }
 
         if (attachPath != null) {
@@ -363,7 +364,7 @@ class EventDetailsViewModel @Inject constructor(
             }
         }
 
-        val webUri = "https://www.google.com/maps/search/?api=1&query=${info.latitude},${info.longitude}".toUri()
+        val webUri = "[https://www.google.com/maps/search/?api=1&query=$](https://www.google.com/maps/search/?api=1&query=$){info.latitude},${info.longitude}".toUri()
         val webIntent = Intent(Intent.ACTION_VIEW, webUri).apply {
             if (context !is Activity) {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -386,25 +387,79 @@ class EventDetailsViewModel @Inject constructor(
             _isAiLoading.value = true
             _aiError.value = null
             try {
-                if (generativeModel != null) {
-                    val liveAnalysis = aiSecurityService.analyzeEventWithVision(currentEvent)
-                    if (liveAnalysis != null) {
-                        _aiAnalysis.value = liveAnalysis
-                    } else {
-                        val reason = "Vision model returned no result."
-                        _aiError.value = reason
-                        _aiAnalysis.value = createEventLogFallbackAnalysis(currentEvent, reason)
+                val primaryImagePath = withContext(Dispatchers.IO) {
+                    listOfNotNull(
+                        _frontPhotoPath.value,
+                        currentEvent.evidencePath,
+                        _backPhotoPath.value,
+                        currentEvent.secondaryEvidencePath
+                    ).firstOrNull { path ->
+                        path.isNotBlank() && File(path).let { it.exists() && it.isFile && it.length() > 0L }
                     }
+                }
+
+                val secondaryImagePath = withContext(Dispatchers.IO) {
+                    listOfNotNull(
+                        _backPhotoPath.value,
+                        currentEvent.secondaryEvidencePath
+                    ).firstOrNull { path ->
+                        path.isNotBlank() &&
+                                path != primaryImagePath &&
+                                File(path).let { it.exists() && it.isFile && it.length() > 0L }
+                    }
+                }
+
+                if (primaryImagePath == null) {
+                    val message = "Captured evidence image not found on device."
+                    _aiError.value = message
+                    _uiMessage.tryEmit(message)
+                    _aiAnalysis.value = createEventLogFallbackAnalysis(
+                        event = currentEvent,
+                        hasImage = false
+                    )
+                    return@launch
+                }
+
+                val eventForVision = currentEvent.copy(
+                    evidencePath = primaryImagePath,
+                    secondaryEvidencePath = secondaryImagePath
+                )
+
+                if (generativeModel == null) {
+                    val message = "AI vision model is not available."
+                    _aiError.value = message
+                    _uiMessage.tryEmit(message)
+                    _aiAnalysis.value = createEventLogFallbackAnalysis(
+                        event = eventForVision,
+                        hasImage = true
+                    )
+                    return@launch
+                }
+
+                val liveAnalysis = withContext(Dispatchers.IO) {
+                    aiSecurityService.analyzeEventWithVision(eventForVision)
+                }
+
+                if (liveAnalysis != null) {
+                    _aiAnalysis.value = liveAnalysis
                 } else {
-                    val reason = "GenerativeModel is null."
-                    _aiError.value = reason
-                    _aiAnalysis.value = createEventLogFallbackAnalysis(currentEvent, reason)
+                    val message = "Unable to generate AI visual analysis right now."
+                    _aiError.value = message
+                    _uiMessage.tryEmit(message)
+                    _aiAnalysis.value = createEventLogFallbackAnalysis(
+                        event = eventForVision,
+                        hasImage = true
+                    )
                 }
             } catch (e: Exception) {
-                val reason = e.localizedMessage?.takeIf { it.isNotBlank() }
-                    ?: e::class.java.simpleName
-                _aiError.value = reason
-                _aiAnalysis.value = createEventLogFallbackAnalysis(currentEvent, reason)
+                val message = e.localizedMessage?.takeIf { it.isNotBlank() }
+                    ?: "Failed to run AI visual analysis."
+                _aiError.value = message
+                _uiMessage.tryEmit(message)
+                _aiAnalysis.value = createEventLogFallbackAnalysis(
+                    event = currentEvent,
+                    hasImage = !currentEvent.evidencePath.isNullOrBlank()
+                )
             } finally {
                 _isAiLoading.value = false
             }
@@ -415,6 +470,11 @@ class EventDetailsViewModel @Inject constructor(
         val primary = event.evidencePath?.takeIf { it.isNotBlank() }
         if (primary != null) {
             _frontPhotoPath.value = primary
+            val explicitBack = event.secondaryEvidencePath?.takeIf { it.isNotBlank() && it != primary }
+            if (explicitBack != null) {
+                _backPhotoPath.value = explicitBack
+                return
+            }
             val parentDir = File(primary).parentFile
             val candidateBack = parentDir?.listFiles()
                 ?.filter { f ->
@@ -427,28 +487,58 @@ class EventDetailsViewModel @Inject constructor(
             if (candidateBack != null) {
                 _backPhotoPath.value = candidateBack.absolutePath
             }
+        } else {
+            _frontPhotoPath.value = null
+            _backPhotoPath.value = event.secondaryEvidencePath?.takeIf { it.isNotBlank() }
         }
     }
 
+    private fun resetLocationInfo() {
+        _locationInfo.value = EventLocationInfo(
+            title = "Location unavailable",
+            address = "No GPS coordinates recorded for this event",
+            latitude = 0.0,
+            longitude = 0.0
+        )
+    }
+
     private fun syncLocationFromEvent(event: SecurityEvent) {
+        val lat = event.latitude
+        val lng = event.longitude
+        if (lat != null && lng != null) {
+            val title = event.locationName?.takeIf { it.isNotBlank() } ?: "Recorded Location"
+            val address = String.format(Locale.US, "%.5f, %.5f", lat, lng)
+            _locationInfo.value = EventLocationInfo(
+                title = title,
+                address = address,
+                latitude = lat,
+                longitude = lng
+            )
+            return
+        }
+
         val coordRegex = Regex("""(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)""")
         val match = coordRegex.find(event.deviceState)
         if (match != null) {
-            val lat = match.groupValues[1].toDoubleOrNull()
-            val lng = match.groupValues[2].toDoubleOrNull()
-            if (lat != null && lng != null) {
-                _locationInfo.value = _locationInfo.value.copy(
-                    address = String.format(Locale.US, "%.4f, %.4f", lat, lng),
-                    latitude = lat,
-                    longitude = lng
+            val parsedLat = match.groupValues[1].toDoubleOrNull()
+            val parsedLng = match.groupValues[2].toDoubleOrNull()
+            if (parsedLat != null && parsedLng != null) {
+                _locationInfo.value = EventLocationInfo(
+                    title = event.locationName?.takeIf { it.isNotBlank() } ?: "Recorded Location",
+                    address = String.format(Locale.US, "%.5f, %.5f", parsedLat, parsedLng),
+                    latitude = parsedLat,
+                    longitude = parsedLng
                 )
+                return
             }
         }
+
+        resetLocationInfo()
     }
 
     private fun createEventLogFallbackAnalysis(
         event: SecurityEvent,
-        reason: String
+        hasImage: Boolean
     ): AiEventAnalysis {
         val isUnlockSuccess =
             event.type == SecurityEventType.DEVICE_UNLOCKED ||
@@ -457,20 +547,13 @@ class EventDetailsViewModel @Inject constructor(
         val formattedTime = SimpleDateFormat("MMM dd, yyyy 'at' hh:mm:ss a", Locale.getDefault())
             .format(Date(event.timestamp))
 
-        val hasEvidenceFile = !event.evidencePath.isNullOrBlank()
-        val evidenceNote = if (hasEvidenceFile) {
-            "Evidence image path is attached at ${event.evidencePath}, but live vision did not return a result ($reason)."
-        } else {
-            "No local evidence image path is attached to this event record ($reason)."
-        }
-
         val stateDetail = event.deviceState.takeIf { it.isNotBlank() }
             ?: if (isUnlockSuccess) "Device unlock event recorded" else "Failed unlock attempt recorded"
 
         val explanationText = if (isUnlockSuccess) {
-            "A device unlock event ($stateDetail) was logged on $formattedTime. $evidenceNote"
+            "A device unlock event ($stateDetail) was logged on $formattedTime."
         } else {
-            "A failed unlock event ($stateDetail) was logged on $formattedTime. $evidenceNote"
+            "A failed unlock event ($stateDetail) was logged on $formattedTime."
         }
 
         val riskText = when (event.type) {
@@ -493,8 +576,8 @@ class EventDetailsViewModel @Inject constructor(
             "Verify whether you attempted to unlock the device at $formattedTime and check security settings if unrecognized."
         }
 
-        val subjectDescriptionText = if (hasEvidenceFile) {
-            "Live vision result unavailable for ${event.evidencePath} ($reason)."
+        val subjectDescriptionText = if (hasImage) {
+            "Subject image is attached to this event, but visual forensics could not complete."
         } else {
             "No captured subject image is available in this event log."
         }
