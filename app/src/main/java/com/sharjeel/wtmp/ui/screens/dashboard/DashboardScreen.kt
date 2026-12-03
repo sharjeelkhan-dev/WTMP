@@ -306,9 +306,6 @@ fun DashboardScreenContent(
     val screenBg = if (isDark) Color(0xFF0F172A) else Color(0xFFF3F4F6)
     val cardBg = if (isDark) Color(0xFF1E293B) else Color.White
 
-    var capturePhotoToggle by remember(uiState.captureIntruderPhoto) {
-        mutableStateOf(uiState.captureIntruderPhoto)
-    }
     var alarmSoundToggle by remember(uiState.alarmSoundEnabled) {
         mutableStateOf(uiState.alarmSoundEnabled)
     }
@@ -594,21 +591,6 @@ fun DashboardScreenContent(
                     ) {
                         val rowDividerColor = if (isDark) Color(0xFF334155) else Color(0xFFF1F5F9)
                         Column(modifier = Modifier.padding(vertical = 2.dp)) {
-                            DetectionSwitchRow(
-                                icon = Icons.Default.CameraAlt,
-                                iconBg = Color(0xFF007AFF),
-                                title = "Capture intruder photo",
-                                checked = capturePhotoToggle,
-                                onCheckedChange = { enabled ->
-                                    capturePhotoToggle = enabled
-                                    onCapturePhotoToggled(enabled)
-                                }
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(start = 64.dp, end = 16.dp),
-                                color = rowDividerColor,
-                                thickness = 1.dp
-                            )
                             DetectionValueRow(
                                 icon = Icons.Default.Tag,
                                 iconBg = Color(0xFFFF9500),
@@ -2422,7 +2404,6 @@ fun DeleteReportDialogPreview() {
         }
     }
 }
-
 @Preview(showBackground = true, name = "Camera Permission - Light Mode")
 @Preview(showBackground = true, name = "Camera Permission - Dark Mode", uiMode = Configuration.UI_MODE_NIGHT_YES)
 @Composable
