@@ -58,15 +58,28 @@ data class DashboardUiState(
     val customReport: AiSecurityReport? = null,
     val isAiLoading: Boolean = false,
     val isCloudBackupEnabled: Boolean = false,
-    val alertEmailInterval: String = "Instant"
+    val alertEmailInterval: String = "Instant",
+    val captureIntruderPhoto: Boolean = true,
+    val wrongAttemptsBeforeCapture: Int = 1,
+    val alarmSoundEnabled: Boolean = true
 )
 
-data class AiDashboardExtraState(
+private data class CoreFilterBundle(
+    val isProtectionActive: Boolean,
+    val events: List<SecurityEvent>,
+    val timeInterval: TimeInterval,
+    val reportTypes: Set<ReportType>
+)
+
+private data class ExtraPreferencesBundle(
     val cloudBackup: Boolean,
     val emailInterval: String,
-    val report: AiSecurityReport?,
-    val aiLoading: Boolean,
-    val lastVisitedTimestamp: Long
+    val lastVisitedTimestamp: Long,
+    val customReport: AiSecurityReport?,
+    val isAiLoading: Boolean,
+    val capturePhoto: Boolean,
+    val wrongAttempts: Int,
+    val alarmSound: Boolean
 )
 
 // =================================================================
@@ -87,32 +100,66 @@ class DashboardViewModel @Inject constructor(
     private val _timeInterval = MutableStateFlow(TimeInterval.ALL)
     private val _reportTypes = MutableStateFlow(ReportType.entries.toSet())
 
+    private val _captureIntruderPhoto = MutableStateFlow(true)
+    private val _wrongAttemptsBeforeCapture = MutableStateFlow(1)
+    private val _alarmSoundEnabled = MutableStateFlow(true)
+
     private fun getFormattedCurrentDate(): String {
         return SimpleDateFormat("EEEE, d MMMM yyyy", Locale.getDefault())
             .format(Date())
             .uppercase(Locale.getDefault())
     }
 
-    val uiState: StateFlow<DashboardUiState> = combine(
+    private val coreFilterFlow = combine(
         repository.isProtectionActive,
         repository.getAllEvents(),
         _timeInterval,
-        _reportTypes,
-        combine(
-            userPreferencesRepository.isCloudBackupEnabled,
-            userPreferencesRepository.alertEmailInterval,
-            userPreferencesRepository.lastVisitedActivityTimestamp,
-            _customReport,
-            _isAiLoading
-        ) { cloudBackup, emailInterval, lastVisited, report, loading ->
-            AiDashboardExtraState(cloudBackup, emailInterval, report, loading, lastVisited)
-        }
-    ) { active, events, interval, types, extra ->
+        _reportTypes
+    ) { active, events, interval, types ->
+        CoreFilterBundle(
+            isProtectionActive = active,
+            events = events,
+            timeInterval = interval,
+            reportTypes = types
+        )
+    }
 
-        val cloudBackup = extra.cloudBackup
-        val emailInterval = extra.emailInterval
-        val report = extra.report
-        val aiLoading = extra.aiLoading
+    private val prefsAndAiFlow = combine(
+        userPreferencesRepository.isCloudBackupEnabled,
+        userPreferencesRepository.alertEmailInterval,
+        userPreferencesRepository.lastVisitedActivityTimestamp,
+        _customReport,
+        _isAiLoading
+    ) { cloudBackup, emailInterval, lastVisited, report, loading ->
+        listOf(cloudBackup, emailInterval, lastVisited, report, loading)
+    }
+
+    private val extraPrefsFlow = combine(
+        prefsAndAiFlow,
+        _captureIntruderPhoto,
+        _wrongAttemptsBeforeCapture,
+        _alarmSoundEnabled
+    ) { baseList, capturePhoto, wrongAttempts, alarmSound ->
+        @Suppress("UNCHECKED_CAST")
+        ExtraPreferencesBundle(
+            cloudBackup = baseList[0] as Boolean,
+            emailInterval = baseList[1] as String,
+            lastVisitedTimestamp = baseList[2] as Long,
+            customReport = baseList[3] as AiSecurityReport?,
+            isAiLoading = baseList[4] as Boolean,
+            capturePhoto = capturePhoto,
+            wrongAttempts = wrongAttempts,
+            alarmSound = alarmSound
+        )
+    }
+
+    val uiState: StateFlow<DashboardUiState> = combine(
+        coreFilterFlow,
+        extraPrefsFlow
+    ) { core, extra ->
+        val events = core.events
+        val interval = core.timeInterval
+        val types = core.reportTypes
         val lastVisited = extra.lastVisitedTimestamp
 
         val todayCount = events.count { isToday(it.timestamp) }
@@ -145,7 +192,7 @@ class DashboardViewModel @Inject constructor(
         }
 
         DashboardUiState(
-            isProtectionActive = active,
+            isProtectionActive = core.isProtectionActive,
             events = filteredEvents,
             todayEventsCount = todayCount,
             unreadActivityCount = unreadCount,
@@ -153,10 +200,13 @@ class DashboardViewModel @Inject constructor(
             reportTypes = types,
             isLoading = false,
             currentDate = getFormattedCurrentDate(),
-            customReport = report,
-            isAiLoading = aiLoading,
-            isCloudBackupEnabled = cloudBackup,
-            alertEmailInterval = emailInterval
+            customReport = extra.customReport,
+            isAiLoading = extra.isAiLoading,
+            isCloudBackupEnabled = extra.cloudBackup,
+            alertEmailInterval = extra.emailInterval,
+            captureIntruderPhoto = extra.capturePhoto,
+            wrongAttemptsBeforeCapture = extra.wrongAttempts,
+            alarmSoundEnabled = extra.alarmSound
         )
     }.stateIn(
         scope = viewModelScope,
@@ -166,6 +216,19 @@ class DashboardViewModel @Inject constructor(
             currentDate = getFormattedCurrentDate()
         )
     )
+
+    fun setCaptureIntruderPhoto(enabled: Boolean) {
+        _captureIntruderPhoto.value = enabled
+    }
+
+    fun setWrongAttemptsBeforeCapture(attempts: String) {
+        val parsed = attempts.toIntOrNull()?.coerceAtLeast(1) ?: 1
+        _wrongAttemptsBeforeCapture.value = parsed
+    }
+
+    fun setAlarmSoundEnabled(enabled: Boolean) {
+        _alarmSoundEnabled.value = enabled
+    }
 
     fun setAlertEmailInterval(interval: String) {
         viewModelScope.launch {
