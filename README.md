@@ -5,9 +5,11 @@
 
 | Subsystem | Technical Execution Architecture |
 | :--- | :--- |
-| 🤖 **AI Threat Intelligence** | Integrated Google Gemini via Firebase AI Logic to analyze intruder attempt logs, detecting intrusion patterns and generating real-time risk scores. |
-| 📸 **Silent Capture Engine** | Asynchronous background capture pipeline powered by CameraX API and Foreground Services, snapping high-res front-camera photos on failed or successful unlock triggers. |
+| 🤖 **AI Threat Intelligence** | Integrated Google Gemini AI Logic to analyze intruder attempt logs, detecting intrusion patterns and generating real-time risk scores. |
+| 📸 **Silent Capture Engine** | Asynchronous background capture pipeline powered by CameraX API and Foreground Services, snapping high-res front-camera photos and Back Cameras on failed or successful unlock triggers. |
 | 🏗️ **Clean Architecture** | Decoupled multi-layered structure engineered with MVVM, Dagger-Hilt dependency injection, and reactive Kotlin Flow/Coroutines streams. |
+| 📍 **Geolocation & Alert Dispatch** | Decoupled multi-layered structure engineered with MVVM, Dagger-Hilt dependency injection, and reactive Kotlin Flow/Coroutines streams. |
+| 🖼️ **Smart Gallery, Face Grouping & Timeline** | Chronological event and photo timeline featuring All / Intruders / Unlocks filtering, multi-select batch actions, person/face clustering with custom naming and known-person tagging, and event detail inspection. |
 | 💾 **Encrypted Local Storage** | Robust local log persistence utilizing Room Database with Room-paging and encrypted file storage to safeguard intruder snapshots locally. |
 | 🔔 **Intrusion Event Monitoring** | Low-overhead Broadcast Receivers and Device Admin APIs listening for screen state changes, wrong PIN/Pattern attempts, and power button interactions. |
 | 🎨 **Material 3 Interface** | Modern, dark-themed UI built entirely with Jetpack Compose, featuring interactive capture timelines, detail view modals, and custom animations. |
