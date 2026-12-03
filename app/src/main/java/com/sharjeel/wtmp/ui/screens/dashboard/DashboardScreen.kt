@@ -149,6 +149,9 @@ fun DashboardScreen(
         onResetFilters = viewModel::resetFilters,
         onGenerateCustomReport = viewModel::generateCustomAiReport,
         onAlertEmailIntervalSelected = viewModel::setAlertEmailInterval,
+        onCapturePhotoToggled = viewModel::setCaptureIntruderPhoto,
+        onWrongAttemptsSelected = viewModel::setWrongAttemptsBeforeCapture,
+        onAlarmSoundToggled = viewModel::setAlarmSoundEnabled,
         onNavigateToEventDetails = onNavigateToEventDetails,
         onNavigateToSettings = onNavigateToSettings,
         onNavigateToHistory = onNavigateToHistory,
@@ -290,6 +293,9 @@ fun DashboardScreenContent(
     onResetFilters: () -> Unit,
     onGenerateCustomReport: (String) -> Unit,
     onAlertEmailIntervalSelected: (String) -> Unit,
+    onCapturePhotoToggled: (Boolean) -> Unit = {},
+    onWrongAttemptsSelected: (String) -> Unit = {},
+    onAlarmSoundToggled: (Boolean) -> Unit = {},
     onNavigateToEventDetails: (String) -> Unit,
     onNavigateToSettings: () -> Unit,
     onNavigateToHistory: () -> Unit,
@@ -300,8 +306,15 @@ fun DashboardScreenContent(
     val screenBg = if (isDark) Color(0xFF0F172A) else Color(0xFFF3F4F6)
     val cardBg = if (isDark) Color(0xFF1E293B) else Color.White
 
-    var capturePhotoToggle by remember { mutableStateOf(true) }
-    var alarmSoundToggle by remember { mutableStateOf(true) }
+    var capturePhotoToggle by remember(uiState.captureIntruderPhoto) {
+        mutableStateOf(uiState.captureIntruderPhoto)
+    }
+    var alarmSoundToggle by remember(uiState.alarmSoundEnabled) {
+        mutableStateOf(uiState.alarmSoundEnabled)
+    }
+    var wrongAttemptsValue by remember(uiState.wrongAttemptsBeforeCapture) {
+        mutableStateOf(uiState.wrongAttemptsBeforeCapture.toString())
+    }
 
     var showFilterSheet by remember { mutableStateOf(false) }
     var showSortShowMenu by remember { mutableStateOf(false) }
@@ -309,7 +322,6 @@ fun DashboardScreenContent(
     var selectedShowFilter by remember { mutableStateOf(EventShowFilter.ALL_EVENTS) }
 
     var showAiDialog by remember { mutableStateOf(false) }
-    var wrongAttemptsValue by remember { mutableStateOf("1") }
     var showWrongAttemptsSheet by remember { mutableStateOf(false) }
     var showEmailDialog by remember { mutableStateOf(false) }
     var showCameraPermissionDialog by remember { mutableStateOf(false) }
@@ -587,7 +599,10 @@ fun DashboardScreenContent(
                                 iconBg = Color(0xFF007AFF),
                                 title = "Capture intruder photo",
                                 checked = capturePhotoToggle,
-                                onCheckedChange = { capturePhotoToggle = it }
+                                onCheckedChange = { enabled ->
+                                    capturePhotoToggle = enabled
+                                    onCapturePhotoToggled(enabled)
+                                }
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 64.dp, end = 16.dp),
@@ -611,7 +626,10 @@ fun DashboardScreenContent(
                                 iconBg = Color(0xFFDC2626),
                                 title = "Alarm sound",
                                 checked = alarmSoundToggle,
-                                onCheckedChange = { alarmSoundToggle = it }
+                                onCheckedChange = { enabled ->
+                                    alarmSoundToggle = enabled
+                                    onAlarmSoundToggled(enabled)
+                                }
                             )
                             HorizontalDivider(
                                 modifier = Modifier.padding(start = 64.dp, end = 16.dp),
@@ -653,7 +671,10 @@ fun DashboardScreenContent(
         if (showWrongAttemptsSheet) {
             WrongAttemptsBottomSheet(
                 currentValue = wrongAttemptsValue,
-                onSelected = { wrongAttemptsValue = it },
+                onSelected = { selected ->
+                    wrongAttemptsValue = selected
+                    onWrongAttemptsSelected(selected)
+                },
                 onDismiss = { showWrongAttemptsSheet = false }
             )
         }
@@ -943,9 +964,6 @@ fun DashboardScreenContent(
     }
 }
 
-/**
- * Dropdown menu matching the reference "Sort" and "Show" menu layout.
- */
 @Composable
 fun SortShowDropdownMenu(
     expanded: Boolean,
@@ -1154,9 +1172,6 @@ fun SortShowDropdownMenu(
     }
 }
 
-/**
- * Delete confirmation dialog with centered title/body and split Cancel / Delete actions.
- */
 @Composable
 fun DeleteReportDialog(
     photoCount: Int = 2,
@@ -1260,9 +1275,6 @@ fun DeleteReportDialog(
     }
 }
 
-/**
- * Edge-to-edge bottom sheet for selecting wrong attempts before capture, matching the reference UI.
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WrongAttemptsBottomSheet(
@@ -1441,9 +1453,6 @@ fun WrongAttemptsBottomSheet(
     }
 }
 
-/**
- * Camera permission explanation dialog matching the reference UI.
- */
 @Composable
 fun CameraPermissionDialog(
     onAllowCamera: () -> Unit,
