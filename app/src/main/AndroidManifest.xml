@@ -51,7 +51,19 @@
         android:required="false" />
 
     <!-- ================================================================= -->
-    <!-- 3. APPLICATION CONFIGURATION                                      -->
+    <!-- 3. PACKAGE VISIBILITY QUERIES (Android 11+)                       -->
+    <!-- ================================================================= -->
+
+    <queries>
+        <package android:name="com.google.android.gm" />
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!-- ================================================================= -->
+    <!-- 4. APPLICATION CONFIGURATION                                      -->
     <!-- ================================================================= -->
 
     <application
@@ -169,7 +181,5 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
-
     </application>
-
 </manifest>
