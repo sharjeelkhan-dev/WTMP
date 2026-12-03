@@ -21,7 +21,12 @@ import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.CameraDevice
 import android.hardware.camera2.CameraManager
 import android.hardware.camera2.CaptureRequest
+import android.hardware.camera2.params.OutputConfiguration
+import android.hardware.camera2.params.SessionConfiguration
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.ImageReader
+import android.media.Ringtone
 import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
@@ -32,15 +37,25 @@ import android.os.VibratorManager
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import androidx.work.Constraints
+import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
 import com.sharjeel.wtmp.R
 import com.sharjeel.wtmp.domain.repository.SecurityRepository
 import com.sharjeel.wtmp.model.AppUsageInfo
 import com.sharjeel.wtmp.model.EventSeverity
 import com.sharjeel.wtmp.model.SecurityEvent
 import com.sharjeel.wtmp.model.SecurityEventType
+import com.sharjeel.wtmp.repository.UserPreferencesRepository
 import com.sharjeel.wtmp.ui.screens.history.CaptureLocationHelper
+import com.sharjeel.wtmp.ui.screens.settings.IntruderAlertWorker
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,17 +72,27 @@ import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import kotlin.coroutines.resume
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
+private data class DetectionSettings(
+    val captureIntruderPhoto: Boolean,
+    val wrongAttemptsBeforeCapture: Int,
+    val alarmSoundEnabled: Boolean
+)
+
 @AndroidEntryPoint
 class MonitoringService : LifecycleService() {
 
     @Inject
     lateinit var repository: SecurityRepository
+
+    @Inject
+    lateinit var userPreferencesRepository: UserPreferencesRepository
 
     private var isReceiverRegistered = false
     private var protectionObserverJob: Job? = null
@@ -76,6 +101,11 @@ class MonitoringService : LifecycleService() {
 
     @Volatile
     private var lastAlertTimeMs = 0L
+
+    @Volatile
+    private var consecutiveFailedAttempts = 0
+
+    private var activeRingtone: Ringtone? = null
 
     private val securityReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -89,11 +119,11 @@ class MonitoringService : LifecycleService() {
                 when (intent.action) {
                     Intent.ACTION_USER_PRESENT -> {
                         Log.d(TAG, "Device unlocked successfully.")
+                        consecutiveFailedAttempts = 0
                         handleSecurityEvent(isFailedAttempt = false)
                     }
                     ACTION_FAILED_UNLOCK -> {
                         Log.d(TAG, "Failed unlock attempt captured via broadcast.")
-                        triggerFailedAttemptAlertDebounced()
                         handleSecurityEvent(isFailedAttempt = true)
                     }
                 }
@@ -117,7 +147,6 @@ class MonitoringService : LifecycleService() {
                 lifecycleScope.launch {
                     val isActive = runCatching { repository.isProtectionActive.first() }.getOrDefault(false)
                     if (isActive) {
-                        triggerFailedAttemptAlertDebounced()
                         handleSecurityEvent(isFailedAttempt = true)
                     }
                 }
@@ -138,7 +167,18 @@ class MonitoringService : LifecycleService() {
     override fun onDestroy() {
         protectionObserverJob?.cancel()
         unregisterSecurityReceivers()
+        runCatching { activeRingtone?.stop() }
+        activeRingtone = null
         super.onDestroy()
+    }
+
+    private fun getDetectionSettings(): DetectionSettings {
+        val prefs = applicationContext.getSharedPreferences(DETECTION_PREFS_NAME, MODE_PRIVATE)
+        return DetectionSettings(
+            captureIntruderPhoto = prefs.getBoolean(KEY_CAPTURE_INTRUDER_PHOTO, true),
+            wrongAttemptsBeforeCapture = prefs.getInt(KEY_WRONG_ATTEMPTS_BEFORE_CAPTURE, 1).coerceAtLeast(1),
+            alarmSoundEnabled = prefs.getBoolean(KEY_ALARM_SOUND_ENABLED, true)
+        )
     }
 
     private fun stopServiceCleanly() {
@@ -261,12 +301,14 @@ class MonitoringService : LifecycleService() {
         val launchIntent = packageManager.getLaunchIntentForPackage(packageName)?.apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            0,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val pendingIntent = launchIntent?.let {
+            PendingIntent.getActivity(
+                this,
+                0,
+                it,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        }
 
         val alertNotification = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
             .setContentTitle("Failed Unlock Attempt Detected")
@@ -275,7 +317,11 @@ class MonitoringService : LifecycleService() {
             .setLargeIcon(BitmapFactory.decodeResource(resources, R.drawable.webcam_icon))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setContentIntent(pendingIntent)
+            .apply {
+                if (pendingIntent != null) {
+                    setContentIntent(pendingIntent)
+                }
+            }
             .setAutoCancel(true)
             .build()
 
@@ -306,34 +352,60 @@ class MonitoringService : LifecycleService() {
             val eventStartTime = System.currentTimeMillis()
             try {
                 eventMutex.withLock {
-                    delay(150.milliseconds)
+                    val detection = getDetectionSettings()
 
-                    val isConcurrentSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-                            packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT)
+                    if (isFailedAttempt) {
+                        consecutiveFailedAttempts += 1
+                        if (consecutiveFailedAttempts < detection.wrongAttemptsBeforeCapture) {
+                            Log.d(
+                                TAG,
+                                "Wrong attempt $consecutiveFailedAttempts/${detection.wrongAttemptsBeforeCapture} below threshold; skipping capture & alert."
+                            )
+                            return@withLock
+                        }
+                        consecutiveFailedAttempts = 0
+                        triggerFailedAttemptAlertDebounced()
+                    } else {
+                        consecutiveFailedAttempts = 0
+                    }
+
+                    delay(150.milliseconds)
 
                     val frontPhotoPath: String?
                     val backPhotoPath: String?
 
-                    if (isConcurrentSupported) {
-                        Log.d(TAG, "Hardware supports concurrent camera. Capturing in parallel...")
-                        val frontDeferred = async(Dispatchers.IO) {
-                            capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_FRONT)
-                        }
-                        val backDeferred = async(Dispatchers.IO) {
-                            capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_BACK)
-                        }
-                        frontPhotoPath = frontDeferred.await()
-                        backPhotoPath = backDeferred.await()
+                    val shouldCapturePhotos = !isFailedAttempt || detection.captureIntruderPhoto
+                    if (!shouldCapturePhotos) {
+                        Log.d(TAG, "Capture intruder photo is OFF. Skipping camera capture.")
+                        frontPhotoPath = null
+                        backPhotoPath = null
                     } else {
-                        Log.d(TAG, "Executing sequential dual capture with hardware release delay...")
-                        frontPhotoPath = capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_FRONT)
-                        delay(350.milliseconds)
-                        backPhotoPath = capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_BACK)
+                        val isConcurrentSupported = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                                packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_CONCURRENT)
+
+                        if (isConcurrentSupported) {
+                            Log.d(TAG, "Hardware supports concurrent camera. Capturing in parallel...")
+                            val frontDeferred = async(Dispatchers.IO) {
+                                capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_FRONT)
+                            }
+                            val backDeferred = async(Dispatchers.IO) {
+                                capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_BACK)
+                            }
+                            frontPhotoPath = frontDeferred.await()
+                            backPhotoPath = backDeferred.await()
+                        } else {
+                            Log.d(TAG, "Executing sequential dual capture with hardware release delay...")
+                            frontPhotoPath = capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_FRONT)
+                            delay(350.milliseconds)
+                            backPhotoPath = capturePhotoWithRetry(CameraCharacteristics.LENS_FACING_BACK)
+                        }
                     }
 
-                    val capturedLoc = runCatching {
-                        CaptureLocationHelper.captureExactLocation(applicationContext)
-                    }.getOrNull()
+                    val capturedLoc = withContext(Dispatchers.IO) {
+                        runCatching {
+                            CaptureLocationHelper.captureExactLocation(applicationContext)
+                        }.getOrNull()
+                    }
 
                     val eventType = if (isFailedAttempt) {
                         SecurityEventType.FAILED_UNLOCK
@@ -356,12 +428,21 @@ class MonitoringService : LifecycleService() {
 
                     withContext(Dispatchers.IO) {
                         repository.saveEvent(initialEvent)
-                        Log.d(TAG, "Security event saved: $initialEvent")
+                        Log.d(
+                            TAG,
+                            "Saved event ${initialEvent.id} with location: lat=${initialEvent.latitude}, lng=${initialEvent.longitude}, name=${initialEvent.locationName}"
+                        )
 
-                        if (runCatching { repository.isAlarmEnabled.first() }.getOrDefault(false)) {
+                        if (isFailedAttempt) {
+                            queueEmailAlertIfConfigured(initialEvent)
+                        } else {
+                            Log.d(TAG, "Skipping email alert for successful unlock event ${initialEvent.id}")
+                        }
+
+                        if (isFailedAttempt && detection.alarmSoundEnabled) {
                             playAlarm()
                         }
-                        if (runCatching { repository.isVibrationEnabled.first() }.getOrDefault(false)) {
+                        if (isFailedAttempt && runCatching { repository.isVibrationEnabled.first() }.getOrDefault(false)) {
                             vibrate()
                         }
                     }
@@ -373,7 +454,7 @@ class MonitoringService : LifecycleService() {
                             if (apps.isNotEmpty()) {
                                 val updatedEvent = initialEvent.copy(accessedApps = apps)
                                 repository.saveEvent(updatedEvent)
-                                Log.d(TAG, "Updated event with ${apps.size} apps")
+                                Log.d(TAG, "Updated event ${updatedEvent.id} with ${apps.size} apps")
                             }
                         }
                     }
@@ -384,6 +465,90 @@ class MonitoringService : LifecycleService() {
                 isProcessingEvent.set(false)
             }
         }
+    }
+
+    private suspend fun queueEmailAlertIfConfigured(event: SecurityEvent) {
+        if (event.type != SecurityEventType.FAILED_UNLOCK) {
+            Log.d(TAG, "Ignored email queue for non-failed event type: ${event.type}")
+            return
+        }
+
+        val prefs = applicationContext.getSharedPreferences(EMAIL_PREFS_NAME, MODE_PRIVATE)
+
+        val recipient = runCatching { userPreferencesRepository.alertEmailRecipient.first() }
+            .getOrDefault("")
+            .trim()
+            .ifBlank { prefs.getString(KEY_RECIPIENT_EMAIL, "").orEmpty().trim() }
+
+        if (recipient.isBlank()) {
+            Log.w(TAG, "No alert recipient email configured; skipping email alert queue.")
+            return
+        }
+
+        val interval = runCatching { userPreferencesRepository.alertEmailInterval.first() }
+            .getOrDefault("Instant")
+        if (interval.equals("Off", ignoreCase = true)) {
+            Log.d(TAG, "Email alert interval is Off; skipping.")
+            return
+        }
+
+        val lastAlertedId = prefs.getString(KEY_LAST_ALERTED_EVENT_ID, null)
+        if (lastAlertedId == event.id) {
+            Log.d(TAG, "Event ${event.id} already queued for alert; skipping duplicate.")
+            return
+        }
+
+        val sender = runCatching { userPreferencesRepository.senderEmail.first() }
+            .getOrDefault("")
+            .trim()
+            .ifBlank { prefs.getString("sender_email", "").orEmpty().trim() }
+        val hasSenderPass = runCatching { userPreferencesRepository.senderAppPassword.first() }
+            .getOrDefault("")
+            .replace(" ", "")
+            .trim()
+            .ifBlank { prefs.getString("sender_app_password", "").orEmpty().replace(" ", "").trim() }
+            .isNotBlank()
+
+        if (sender.isBlank() || !hasSenderPass) {
+            Log.w(TAG, "Sender email or App Password not configured in Settings; email may fail unless set.")
+        }
+
+        prefs.edit { putString(KEY_LAST_ALERTED_EVENT_ID, event.id) }
+
+        val locationText = event.locationName?.takeIf { it.isNotBlank() }
+            ?: if (event.latitude != null && event.longitude != null) {
+                "${event.latitude}, ${event.longitude}"
+            } else {
+                "Location unavailable"
+            }
+
+        val inputData = Data.Builder()
+            .putString(IntruderAlertWorker.KEY_RECIPIENT_EMAIL, recipient)
+            .putString(IntruderAlertWorker.KEY_INTERVAL, interval)
+            .putString(IntruderAlertWorker.KEY_EVENT_ID, event.id)
+            .putString(IntruderAlertWorker.KEY_EVENT_TYPE, event.type.title)
+            .putLong(IntruderAlertWorker.KEY_TIMESTAMP, event.timestamp)
+            .putString(IntruderAlertWorker.KEY_LOCATION, locationText)
+            .putString(IntruderAlertWorker.KEY_FRONT_PHOTO, event.evidencePath.orEmpty())
+            .putString(IntruderAlertWorker.KEY_BACK_PHOTO, event.secondaryEvidencePath.orEmpty())
+            .build()
+
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val request = OneTimeWorkRequestBuilder<IntruderAlertWorker>()
+            .setInputData(inputData)
+            .setConstraints(constraints)
+            .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+            .build()
+
+        WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+            "${WORK_NAME_INTRUDER_ALERT}_${event.id}",
+            ExistingWorkPolicy.REPLACE,
+            request
+        )
+        Log.d(TAG, "Queued IntruderAlertWorker for failed attempt ${event.id} -> from=$sender to=$recipient ($interval)")
     }
 
     private suspend fun getLaunchedAppsAfterUnlock(startTime: Long): List<AppUsageInfo> =
@@ -504,32 +669,44 @@ class MonitoringService : LifecycleService() {
                                 set(CaptureRequest.JPEG_ORIENTATION, jpegRotation)
                             }
 
-                            @Suppress("DEPRECATION")
-                            camera.createCaptureSession(
-                                listOf(targetReader.surface),
-                                object : CameraCaptureSession.StateCallback() {
-                                    override fun onConfigureFailed(session: CameraCaptureSession) {
+                            val sessionCallback = object : CameraCaptureSession.StateCallback() {
+                                override fun onConfigureFailed(session: CameraCaptureSession) {
+                                    cleanupResources()
+                                    if (continuation.isActive) continuation.resume(null)
+                                }
+
+                                override fun onConfigured(session: CameraCaptureSession) {
+                                    try {
+                                        session.capture(
+                                            captureBuilder.build(),
+                                            object : CameraCaptureSession.CaptureCallback() {},
+                                            backgroundHandler
+                                        )
+                                    } catch (e: Exception) {
+                                        Log.e(TAG, "Capture session execution failed for lens $lensFacing", e)
                                         cleanupResources()
                                         if (continuation.isActive) continuation.resume(null)
                                     }
+                                }
+                            }
 
-                                    override fun onConfigured(session: CameraCaptureSession) {
-                                        try {
-                                            session.capture(
-                                                captureBuilder.build(),
-                                                object : CameraCaptureSession.CaptureCallback() {
-                                                },
-                                                backgroundHandler
-                                            )
-                                        } catch (e: Exception) {
-                                            Log.e(TAG, "Capture session execution failed for lens $lensFacing", e)
-                                            cleanupResources()
-                                            if (continuation.isActive) continuation.resume(null)
-                                        }
-                                    }
-                                },
-                                backgroundHandler
-                            )
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                                val outputConfig = OutputConfiguration(targetReader.surface)
+                                val sessionConfig = SessionConfiguration(
+                                    SessionConfiguration.SESSION_REGULAR,
+                                    listOf(outputConfig),
+                                    Executors.newSingleThreadExecutor(),
+                                    sessionCallback
+                                )
+                                camera.createCaptureSession(sessionConfig)
+                            } else {
+                                @Suppress("DEPRECATION")
+                                camera.createCaptureSession(
+                                    listOf(targetReader.surface),
+                                    sessionCallback,
+                                    backgroundHandler
+                                )
+                            }
                         } catch (e: Exception) {
                             Log.e(TAG, "Session creation failed for lens $lensFacing", e)
                             cleanupResources()
@@ -557,9 +734,34 @@ class MonitoringService : LifecycleService() {
 
     private fun playAlarm() {
         try {
-            val notification = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val r = RingtoneManager.getRingtone(applicationContext, notification)
-            r.play()
+            val audioManager = getSystemService(AUDIO_SERVICE) as? AudioManager
+            if (audioManager != null) {
+                val maxVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                if (audioManager.getStreamVolume(AudioManager.STREAM_ALARM) == 0 && maxVol > 0) {
+                    audioManager.setStreamVolume(
+                        AudioManager.STREAM_ALARM,
+                        (maxVol * 0.75f).toInt().coerceAtLeast(1),
+                        0
+                    )
+                }
+            }
+
+            val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
+                ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+
+            val ringtone = RingtoneManager.getRingtone(applicationContext, alarmUri)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                ringtone?.audioAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            } else {
+                @Suppress("DEPRECATION")
+                ringtone?.streamType = AudioManager.STREAM_ALARM
+            }
+            runCatching { activeRingtone?.stop() }
+            activeRingtone = ringtone
+            ringtone?.play()
         } catch (e: Exception) {
             Log.e(TAG, "Failed to play alarm", e)
         }
@@ -588,6 +790,16 @@ class MonitoringService : LifecycleService() {
         private const val NOTIFICATION_ID = 101
         private const val ALERT_NOTIFICATION_ID = 102
         private const val ALERT_DEBOUNCE_MS = 2000L
+
+        private const val DETECTION_PREFS_NAME = "wtmp_detection_prefs"
+        private const val KEY_CAPTURE_INTRUDER_PHOTO = "capture_intruder_photo"
+        private const val KEY_WRONG_ATTEMPTS_BEFORE_CAPTURE = "wrong_attempts_before_capture"
+        private const val KEY_ALARM_SOUND_ENABLED = "alarm_sound_enabled"
+
+        private const val EMAIL_PREFS_NAME = "wtmp_email_alert_prefs"
+        private const val KEY_RECIPIENT_EMAIL = "alert_recipient_email"
+        private const val KEY_LAST_ALERTED_EVENT_ID = "last_alerted_event_id"
+        private const val WORK_NAME_INTRUDER_ALERT = "wtmp_intruder_email_alert_work"
 
         const val ACTION_START_IF_ACTIVE = "com.sharjeel.wtmp.action.START_IF_ACTIVE"
         const val ACTION_FAILED_UNLOCK = "com.sharjeel.wtmp.action.FAILED_UNLOCK"
