@@ -7,14 +7,13 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 
 /**
@@ -47,13 +46,13 @@ fun GlassCard(
 }
 
 /**
- * Premium Stripe / iOS Cupertino Grade Bento Card with soft ambient shadow and ultra-clean border.
+ * Premium Stripe / iOS Cupertino Grade Bento Card with soft ambient shadow.
  */
 @Composable
 fun BentoCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    shape: androidx.compose.ui.graphics.Shape = RoundedCornerShape(24.dp),
+    shape: Shape = RoundedCornerShape(24.dp),
     content: @Composable BoxScope.() -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
@@ -70,11 +69,6 @@ fun BentoCard(
             )
             .clip(shape)
             .background(backgroundColor)
-            .border(
-                width = 1.dp,
-                color = if (isDark) Color.White.copy(alpha = 0.1f) else Color(0xFFE2E8F0),
-                shape = shape
-            )
             .then(clickModifier),
         content = content
     )
