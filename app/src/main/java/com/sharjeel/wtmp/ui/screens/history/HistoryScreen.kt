@@ -146,8 +146,27 @@ fun HistoryScreenContent(
     val dividerColor = if (isDark) Color(0xFF334155) else Color(0xFFF1F5F9)
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val groupedEvents = remember(uiState.events) {
-        groupEventsByDateLabel(uiState.events)
+    val displayedEvents = remember(uiState.events, uiState.currentFilter, searchQuery) {
+        val trimmedQuery = searchQuery.trim()
+        uiState.events.filter { event ->
+            val matchesFilter = when (uiState.currentFilter) {
+                HistoryFilter.ALL -> true
+                HistoryFilter.WEEK -> isFailedUnlockEvent(event)
+                HistoryFilter.MONTH -> isUnlockSuccessEvent(event)
+                HistoryFilter.TODAY -> TODO()
+            }
+
+            val titleText = if (isUnlockSuccessEvent(event)) "Device unlocked" else "Failed unlock"
+            val matchesSearch = trimmedQuery.isEmpty() ||
+                    event.deviceState.contains(trimmedQuery, ignoreCase = true) ||
+                    titleText.contains(trimmedQuery, ignoreCase = true)
+
+            matchesFilter && matchesSearch
+        }
+    }
+
+    val groupedEvents = remember(displayedEvents) {
+        groupEventsByDateLabel(displayedEvents)
     }
 
     Scaffold(
@@ -196,7 +215,7 @@ fun HistoryScreenContent(
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 16.sp
                                 ),
-                                color =  MaterialTheme.colorScheme.onBackground
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                         }
                     }
@@ -262,7 +281,7 @@ fun HistoryScreenContent(
                         Icon(
                             painter = painterResource(id = R.drawable.magnifying_glass_icon),
                             contentDescription = null,
-                            tint =  MaterialTheme.colorScheme.onBackground,
+                            tint = MaterialTheme.colorScheme.onBackground,
                             modifier = Modifier.size(20.dp)
                         )
                     },
@@ -299,17 +318,14 @@ fun HistoryScreenContent(
                 )
             }
 
-            // 4. This Week Overview Card (Exact position as image_8a3aa5.png)
+            // 4. This Week Overview Card
             item {
                 ActivityWeekOverviewCard(
                     cardBg = cardBg,
-                    failedCount = uiState.events.count { it.type == SecurityEventType.FAILED_UNLOCK },
-                    unlocksCount = uiState.events.count {
-                        it.type == SecurityEventType.DEVICE_UNLOCKED ||
-                                it.type == SecurityEventType.UNEXPECTED_UNLOCK
-                    },
+                    failedCount = uiState.events.count { isFailedUnlockEvent(it) },
+                    unlocksCount = uiState.events.count { isUnlockSuccessEvent(it) },
                     photosCount = uiState.events.count {
-                        !it.evidencePath.isNullOrEmpty() || it.type == SecurityEventType.FAILED_UNLOCK
+                        !it.evidencePath.isNullOrEmpty() || isFailedUnlockEvent(it)
                     }
                 )
             }
@@ -319,9 +335,12 @@ fun HistoryScreenContent(
                 items(3) {
                     ShimmerActivityCard(cardBg = cardBg)
                 }
-            } else if (uiState.events.isEmpty()) {
+            } else if (displayedEvents.isEmpty()) {
                 item {
-                    HistoryEmptyState(cardBg = cardBg)
+                    HistoryEmptyState(
+                        cardBg = cardBg,
+                        filter = uiState.currentFilter
+                    )
                 }
             } else {
                 groupedEvents.forEach { (dateHeader, eventsInGroup) ->
@@ -375,6 +394,15 @@ fun HistoryScreenContent(
             }
         }
     }
+}
+
+private fun isUnlockSuccessEvent(event: SecurityEvent): Boolean {
+    return event.type == SecurityEventType.DEVICE_UNLOCKED ||
+            event.type == SecurityEventType.UNEXPECTED_UNLOCK
+}
+
+private fun isFailedUnlockEvent(event: SecurityEvent): Boolean {
+    return !isUnlockSuccessEvent(event)
 }
 
 // =================================================================
@@ -464,9 +492,7 @@ fun ActivityWeekOverviewCard(
                 ),
                 color = Color(0xFF64748B)
             )
-
             Spacer(modifier = Modifier.height(10.dp))
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -522,8 +548,7 @@ fun ActivityEventRow(
     onClick: () -> Unit
 ) {
     val isDark = isSystemInDarkTheme()
-    val isUnlockSuccess = event.type == SecurityEventType.DEVICE_UNLOCKED ||
-            event.type == SecurityEventType.UNEXPECTED_UNLOCK
+    val isUnlockSuccess = isUnlockSuccessEvent(event)
     val displayTitle = if (isUnlockSuccess) "Device unlocked" else "Failed unlock"
     val timeLabel = formatEventTimeLabel(event.timestamp)
 
@@ -658,7 +683,6 @@ fun ShimmerActivityCard(cardBg: Color) {
         ),
         label = "alpha"
     )
-
     DashboardStyleCard(cardBg = cardBg) {
         Row(
             modifier = Modifier.padding(16.dp),
@@ -693,7 +717,17 @@ fun ShimmerActivityCard(cardBg: Color) {
 }
 
 @Composable
-fun HistoryEmptyState(cardBg: Color) {
+fun HistoryEmptyState(
+    cardBg: Color,
+    filter: HistoryFilter = HistoryFilter.ALL
+) {
+    val emptySubtitle = when (filter) {
+        HistoryFilter.WEEK -> "No failed unlock attempts recorded yet."
+        HistoryFilter.MONTH -> "No successful unlock logs recorded yet."
+        HistoryFilter.ALL -> "All recorded intrusion attempts and device unlock logs will appear here."
+        HistoryFilter.TODAY -> TODO()
+    }
+
     DashboardStyleCard(cardBg = cardBg) {
         Column(
             modifier = Modifier
@@ -724,7 +758,7 @@ fun HistoryEmptyState(cardBg: Color) {
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = "All recorded intrusion attempts and device unlock logs will appear here.",
+                text = emptySubtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = Color(0xFF64748B),
                 textAlign = TextAlign.Center
