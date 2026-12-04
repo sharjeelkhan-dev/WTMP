@@ -9,6 +9,6 @@
     <color name="white">#FFFFFFFF</color>
 
     <!-- Professional WTMP Palette -->
-    <color name="wtmp_primary">#1D4ED8</color>
+    <color name="wtmp_primary">#047857</color>
     <color name="wtmp_background">#FFFFFF</color>
 </resources>
