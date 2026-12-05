@@ -16,6 +16,25 @@
 | 🛡️ **Stealth & Protection** | Enhanced security layer featuring App-Lock protection, dynamic notification masking, and PIN protection to prevent unauthorized app termination. |
 | 🎨 **Asset Attribution** | Core system actions, navigation nodes, and modern news channel vector elements curated via [Uxwing](https://uxwing.com/). |
 
+
+<details>
+<summary><b>✨ View Interface Design (Click to Expand)</b></summary>
+<br/>
+<table width="100%">
+ <tr>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/0979669f-d1d9-4631-8739-46f8904c800d" width="100%" alt="Screen 1 - Dashboard / Security Toggle" /></td>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/ae002338-3327-4235-a9e5-fc493ca6f5cb" width="100%" alt="Screen 2 - AI Security Assistant" /></td>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/985d818b-5edf-4e25-bf79-2214d04837be" width="100%" alt="Screen 3 - Event Details Screen" /></td>
+ </tr>
+
+  <tr>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/eda4667d-6ff8-4420-83db-9a9cfde40e5b" width="100%" alt="Screen 5 - Even Details AI Report" /></td>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/f279c589-e725-490f-96b8-2bac537b18c1" width="100%" alt="Screen 4 - Photos Screen" /></td>
+    <td width="33.3%" align="center"><img src="https://github.com/user-attachments/assets/943090d1-d9dd-47ee-b358-61ec5445df09" width="100%" alt="Screen 6 - Settings" /></td>
+ </tr>
+</table>
+</details>
+
 ## 🛠 Setup & Installation
 
 ### 📋 Prerequisites
