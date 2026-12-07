@@ -60,6 +60,17 @@ class SecurityRepositoryImpl @Inject constructor(
     override val isAntiTheftEnabled: Flow<Boolean> = userPreferencesRepository.isAntiTheftEnabled
     override val isProtectionActive: Flow<Boolean> = userPreferencesRepository.isBiometricEnabled
 
+    override val captureIntruderPhoto: Flow<Boolean> = userPreferencesRepository.captureIntruderPhoto
+    override val cameraLens: Flow<String> = userPreferencesRepository.cameraLens
+    override val photosPerAttempt: Flow<Int> = userPreferencesRepository.photosPerAttempt
+    override val wrongAttemptsBeforeCapture: Flow<Int> = userPreferencesRepository.wrongAttemptsBeforeCapture
+    override val captureOnUnlock: Flow<Boolean> = userPreferencesRepository.captureOnUnlock
+    override val notificationsEnabled: Flow<Boolean> = userPreferencesRepository.notificationsEnabled
+    override val includeLocation: Flow<Boolean> = userPreferencesRepository.includeLocation
+    override val hideAppIcon: Flow<Boolean> = userPreferencesRepository.hideAppIcon
+    override val fakeCrashScreen: Flow<Boolean> = userPreferencesRepository.fakeCrashScreen
+    override val secretCode: Flow<String> = userPreferencesRepository.secretCode
+
     // =================================================================
     // 3. PREFERENCE WRITE OPERATIONS (MUTATORS)
     // =================================================================
@@ -73,6 +84,36 @@ class SecurityRepositoryImpl @Inject constructor(
     override suspend fun setAlarmEnabled(enabled: Boolean) = userPreferencesRepository.setAlarmEnabled(enabled)
     override suspend fun setVibrationEnabled(enabled: Boolean) = userPreferencesRepository.setVibrationEnabled(enabled)
     override suspend fun setAntiTheftEnabled(enabled: Boolean) = userPreferencesRepository.setAntiTheftEnabled(enabled)
+
+    override suspend fun setCaptureIntruderPhoto(enabled: Boolean) =
+        userPreferencesRepository.setCaptureIntruderPhoto(enabled)
+
+    override suspend fun setCameraLens(lens: String) =
+        userPreferencesRepository.setCameraLens(lens)
+
+    override suspend fun setPhotosPerAttempt(count: Int) =
+        userPreferencesRepository.setPhotosPerAttempt(count)
+
+    override suspend fun setWrongAttemptsBeforeCapture(attempts: Int) =
+        userPreferencesRepository.setWrongAttemptsBeforeCapture(attempts)
+
+    override suspend fun setCaptureOnUnlock(enabled: Boolean) =
+        userPreferencesRepository.setCaptureOnUnlock(enabled)
+
+    override suspend fun setNotificationsEnabled(enabled: Boolean) =
+        userPreferencesRepository.setNotificationsEnabled(enabled)
+
+    override suspend fun setIncludeLocation(enabled: Boolean) =
+        userPreferencesRepository.setIncludeLocation(enabled)
+
+    override suspend fun setHideAppIcon(enabled: Boolean) =
+        userPreferencesRepository.setHideAppIcon(enabled)
+
+    override suspend fun setFakeCrashScreen(enabled: Boolean) =
+        userPreferencesRepository.setFakeCrashScreen(enabled)
+
+    override suspend fun setSecretCode(code: String) =
+        userPreferencesRepository.setSecretCode(code)
 
     // =================================================================
     // 4. DATA MAPPERS (ENTITY <-> DOMAIN CONVERSIONS)
