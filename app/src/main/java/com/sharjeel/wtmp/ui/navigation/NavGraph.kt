@@ -3,6 +3,7 @@ package com.sharjeel.wtmp.ui.navigation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -45,6 +46,7 @@ fun NavGraph(
     userPreferencesRepository: UserPreferencesRepository
 ) {
     val hasCompletedOnboarding by userPreferencesRepository.hasCompletedOnboarding.collectAsState(initial = false)
+    val latestHasCompletedOnboarding by rememberUpdatedState(hasCompletedOnboarding)
 
     NavHost(
         navController = navController,
@@ -54,7 +56,7 @@ fun NavGraph(
         composable(Screen.Splash.route) {
             SplashScreen(
                 onNavigationToOnboarding = {
-                    val targetDestination = if (hasCompletedOnboarding) {
+                    val targetDestination = if (latestHasCompletedOnboarding) {
                         Screen.Dashboard.route
                     } else {
                         Screen.Onboarding.route
