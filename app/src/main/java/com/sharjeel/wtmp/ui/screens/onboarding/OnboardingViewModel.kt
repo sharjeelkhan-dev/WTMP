@@ -25,12 +25,21 @@ class OnboardingViewModel @Inject constructor(
     // =================================================================
 
     /**
-     * Marks the onboarding flow as completed in DataStore / SharedPreferences
+     * Marks the onboarding flow as completed in DataStore
      * so that the user is directly routed to the Dashboard on subsequent app launches.
      */
     fun completeOnboarding() {
         viewModelScope.launch {
             userPreferencesRepository.setOnboardingCompleted()
+        }
+    }
+
+    /**
+     * Persists the optional cloud backup preference selected during onboarding.
+     */
+    fun setCloudBackupEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setCloudBackupEnabled(enabled)
         }
     }
 }
