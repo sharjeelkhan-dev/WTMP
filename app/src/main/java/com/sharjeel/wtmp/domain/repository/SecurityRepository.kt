@@ -37,6 +37,17 @@ interface SecurityRepository {
     val isVibrationEnabled: Flow<Boolean>
     val isAntiTheftEnabled: Flow<Boolean>
 
+    val captureIntruderPhoto: Flow<Boolean>
+    val cameraLens: Flow<String>
+    val photosPerAttempt: Flow<Int>
+    val wrongAttemptsBeforeCapture: Flow<Int>
+    val captureOnUnlock: Flow<Boolean>
+    val notificationsEnabled: Flow<Boolean>
+    val includeLocation: Flow<Boolean>
+    val hideAppIcon: Flow<Boolean>
+    val fakeCrashScreen: Flow<Boolean>
+    val secretCode: Flow<String>
+
     // =================================================================
     // 3. PREFERENCE WRITE OPERATIONS (SETTERS)
     // =================================================================
@@ -58,4 +69,24 @@ interface SecurityRepository {
     suspend fun setVibrationEnabled(enabled: Boolean)
 
     suspend fun setAntiTheftEnabled(enabled: Boolean)
+
+    suspend fun setCaptureIntruderPhoto(enabled: Boolean)
+
+    suspend fun setCameraLens(lens: String)
+
+    suspend fun setPhotosPerAttempt(count: Int)
+
+    suspend fun setWrongAttemptsBeforeCapture(attempts: Int)
+
+    suspend fun setCaptureOnUnlock(enabled: Boolean)
+
+    suspend fun setNotificationsEnabled(enabled: Boolean)
+
+    suspend fun setIncludeLocation(enabled: Boolean)
+
+    suspend fun setHideAppIcon(enabled: Boolean)
+
+    suspend fun setFakeCrashScreen(enabled: Boolean)
+
+    suspend fun setSecretCode(code: String)
 }
