@@ -3,12 +3,15 @@ package com.sharjeel.wtmp
 import android.app.Application
 import android.content.pm.ApplicationInfo
 import android.util.Log
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.appCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.initialize
 import dagger.hilt.android.HiltAndroidApp
+import javax.inject.Inject
 
 // =================================================================
 // APPLICATION CLASS (HILT ENTRY POINT & FIREBASE INITIALIZATION)
@@ -17,11 +20,20 @@ import dagger.hilt.android.HiltAndroidApp
 /**
  * Custom Application class managing:
  * - Hilt Dependency Injection lifecycle container.
+ * - WorkManager HiltWorkerFactory configuration.
  * - Safe Firebase SDK initialization.
  * - Conditional Firebase App Check Debug Provider setup for dev builds.
  */
 @HiltAndroidApp
-class WTMPApplication : Application() {
+class WTMPApplication : Application(), Configuration.Provider {
+
+    @Inject
+    lateinit var workerFactory: HiltWorkerFactory
+
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder()
+            .setWorkerFactory(workerFactory)
+            .build()
 
     override fun onCreate() {
         super.onCreate()
