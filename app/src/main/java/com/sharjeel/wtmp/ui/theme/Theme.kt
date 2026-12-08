@@ -17,10 +17,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
 private val LightColorScheme = lightColorScheme(
-    primary = SapphireBlue,
+    primary = EmeraldPrimary,
     onPrimary = Color.White,
-    primaryContainer = SapphireBlue.copy(alpha = 0.1f),
-    onPrimaryContainer = SapphireBlue,
+    primaryContainer = EmeraldPrimary.copy(alpha = 0.12f),
+    onPrimaryContainer = EmeraldPrimary,
 
     secondary = TitaniumGray,
     onSecondary = Color.White,
@@ -46,9 +46,9 @@ private val LightColorScheme = lightColorScheme(
 )
 
 private val DarkColorScheme = darkColorScheme(
-    primary = Color(0xFF60A5FA), // Brightened Sapphire for Dark Mode
+    primary = Color(0xFF10B981), // Brightened Emerald for Dark Mode
     onPrimary = OnyxBlack,
-    primaryContainer = SapphireBlue.copy(alpha = 0.3f),
+    primaryContainer = EmeraldPrimary.copy(alpha = 0.3f),
     onPrimaryContainer = Color.White,
 
     secondary = Color(0xFF94A3B8),
@@ -77,7 +77,6 @@ private val DarkColorScheme = darkColorScheme(
 @Composable
 fun WTMPTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Standardizing branding for professional consistency
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
