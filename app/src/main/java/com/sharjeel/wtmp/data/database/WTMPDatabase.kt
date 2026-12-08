@@ -9,7 +9,7 @@ import com.sharjeel.wtmp.model.AppUsageConverter
  */
 @Database(
     entities = [SecurityEventEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 @TypeConverters(AppUsageConverter::class)
