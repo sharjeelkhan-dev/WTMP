@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -89,10 +88,6 @@ import java.util.Locale
 private val EmeraldPrimary = Color(0xFF059669)
 private val AlertRed = Color(0xFFFF3B30)
 
-// =================================================================
-// 1. STATS SCREEN MAIN COMPOSABLE
-// =================================================================
-
 @Composable
 fun StatsScreen(
     viewModel: StatsViewModel = hiltViewModel(),
@@ -113,10 +108,6 @@ fun StatsScreen(
     )
 }
 
-// =================================================================
-// 2. STATELESS CONTENT COMPOSABLE
-// =================================================================
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun StatsScreenContent(
@@ -129,7 +120,6 @@ fun StatsScreenContent(
 ) {
     val isDark = isSystemInDarkTheme()
     val screenBg = if (isDark) Color(0xFF0F172A) else Color(0xFFF3F4F6)
-    val cardBg = if (isDark) Color(0xFF1E293B) else Color.White
     val navBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     var isSelectionMode by remember { mutableStateOf(false) }
@@ -192,9 +182,7 @@ fun StatsScreenContent(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
             TopAppBar(
-                modifier = Modifier
-                    .statusBarsPadding()
-                    .padding(horizontal = 4.dp),
+                modifier = Modifier.padding(horizontal = 6.dp),
                 title = {
                     if (isSelectionMode && selectedIds.isNotEmpty()) {
                         Text(
@@ -207,28 +195,21 @@ fun StatsScreenContent(
                     }
                 },
                 actions = {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically
+                    TextButton(
+                        onClick = {
+                            isSelectionMode = !isSelectionMode
+                            if (!isSelectionMode) selectedIds = emptySet()
+                        },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        TextButton(
-                            onClick = {
-                                isSelectionMode = !isSelectionMode
-                                if (!isSelectionMode) selectedIds = emptySet()
-                            }
-                        ) {
-                            Text(
-                                text = if (isSelectionMode) "Cancel" else "Select",
-                                style = MaterialTheme.typography.bodyLarge.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                    fontSize = 16.sp
-                                ),
-                                color = EmeraldPrimary
-                            )
-                        }
+                        Text(
+                            text = if (isSelectionMode) "Cancel" else "Select",
+                            style = MaterialTheme.typography.bodyLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 15.sp
+                            ),
+                            color =  MaterialTheme.colorScheme.onBackground
+                        )
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -266,24 +247,25 @@ fun StatsScreenContent(
                 contentPadding = PaddingValues(
                     start = 18.dp,
                     end = 18.dp,
-                    top = 0.dp,
+                    top = 4.dp,
                     bottom = 100.dp + navBarPadding
                 ),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // 1. Photos Header Title & Subtitle
                 item {
-                    Column(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text(
                             text = "Photos",
                             style = MaterialTheme.typography.headlineLarge.copy(
                                 fontWeight = FontWeight.ExtraBold,
-                                fontSize = 34.sp,
-                                letterSpacing = (-0.6).sp
+                                fontSize = 32.sp,
+                                letterSpacing = (-0.5).sp
                             ),
                             color = if (isDark) Color.White else Color(0xFF0F172A)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "$headerPhotoCount photos • $headerEventCount events",
                             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
@@ -292,9 +274,8 @@ fun StatsScreenContent(
                     }
                 }
 
-                // 2. Google Drive Sync Card
                 item {
-                    DashboardCardSurface(cardBg = cardBg) {
+                    DashboardCardSurface {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -303,6 +284,7 @@ fun StatsScreenContent(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
@@ -321,7 +303,7 @@ fun StatsScreenContent(
                                     )
                                 }
 
-                                Column {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     Text(
                                         text = "Backed up to Google Drive",
                                         style = MaterialTheme.typography.titleMedium.copy(
@@ -348,14 +330,11 @@ fun StatsScreenContent(
                     }
                 }
 
-                // 3. FACES Section
                 if (faces.isNotEmpty()) {
                     item {
-                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp),
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -386,8 +365,7 @@ fun StatsScreenContent(
                             }
 
                             LazyRow(
-                                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                                contentPadding = PaddingValues(horizontal = 2.dp)
+                                horizontalArrangement = Arrangement.spacedBy(16.dp)
                             ) {
                                 items(faces, key = { it.id }) { face ->
                                     FaceAvatarItem(
@@ -407,7 +385,6 @@ fun StatsScreenContent(
                     }
                 }
 
-                // 4. Segmented Control Filter Tabs ("All", "Intruders", "Unlocks")
                 item {
                     PhotosSegmentedTabs(
                         selectedTab = uiState.selectedTab,
@@ -419,7 +396,6 @@ fun StatsScreenContent(
                     )
                 }
 
-                // 5. 3-Column Date-Grouped Photo Grids
                 if (filteredPhotoEvents.isEmpty()) {
                     item {
                         PhotosEmptyState(selectedTab = uiState.selectedTab)
@@ -429,9 +405,7 @@ fun StatsScreenContent(
                         item(key = dateHeader) {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 2.dp),
+                                    modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -500,9 +474,7 @@ fun StatsScreenContent(
                     }
                 }
 
-                // 6. Footer Disclaimer Text
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Photos older than 30 days are deleted automatically. Change this in Settings > Backup & Storage.",
                         style = MaterialTheme.typography.bodySmall.copy(
@@ -510,7 +482,7 @@ fun StatsScreenContent(
                             lineHeight = 17.sp
                         ),
                         color = Color(0xFF94A3B8),
-                        modifier = Modifier.padding(horizontal = 2.dp)
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -538,23 +510,10 @@ fun StatsScreenContent(
     }
 }
 
-// =================================================================
-// 3. FACE GROUPING LOGIC (ONE AVATAR PER PERSON, OWNER MERGED)
-// =================================================================
-
 private fun isIntruderEvent(event: SecurityEvent): Boolean {
     return event.type == SecurityEventType.FAILED_UNLOCK ||
             event.type == SecurityEventType.FAILED_ATTEMPT ||
             event.type == SecurityEventType.UNEXPECTED_UNLOCK
-}
-
-private fun isKnownOwnerEvent(event: SecurityEvent): Boolean {
-    val stateText = event.deviceState.lowercase(Locale.getDefault())
-    return stateText.contains("you") ||
-            stateText.contains("owner") ||
-            stateText.contains("self") ||
-            stateText.contains("sharjeel") ||
-            event.type == SecurityEventType.DEVICE_UNLOCKED
 }
 
 private fun resolvePersonClusterKey(event: SecurityEvent): String {
@@ -583,7 +542,6 @@ private fun resolvePersonClusterKey(event: SecurityEvent): String {
         }
     }
 
-    // Default: Group all photos captured on this device under the primary owner cluster ("person_you")
     return "person_you"
 }
 
@@ -651,10 +609,6 @@ private fun buildGroupedFaces(
         }
         .sortedByDescending { it.associatedEvents.size }
 }
-
-// =================================================================
-// 4. MODULAR SUB-COMPOSABLES
-// =================================================================
 
 data class FaceItem(
     val id: String,
@@ -795,7 +749,6 @@ fun RenamePersonDialog(
                     modifier = Modifier
                         .size(76.dp)
                         .clip(CircleShape)
-                        .border(2.5.dp, if (isKnownPerson) EmeraldPrimary else AlertRed, CircleShape)
                         .background(if (isDark) Color(0xFF0F172A) else Color(0xFFF1F5F9)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -843,7 +796,7 @@ fun RenamePersonDialog(
                     singleLine = true,
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = EmeraldPrimary,
-                        unfocusedBorderColor = if (isDark) Color(0xFF334155) else Color(0xFFCBD5E1)
+                        unfocusedBorderColor = Color.Transparent
                     )
                 )
 
@@ -957,7 +910,6 @@ fun FacesDirectoryDialog(
                                     modifier = Modifier
                                         .size(44.dp)
                                         .clip(CircleShape)
-                                        .border(1.5.dp, if (face.isIntruder) AlertRed else EmeraldPrimary, CircleShape)
                                         .background(if (isDark) Color(0xFF334155) else Color(0xFFE2E8F0)),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1017,24 +969,16 @@ fun FacesDirectoryDialog(
 
 @Composable
 fun DashboardCardSurface(
-    cardBg: Color,
     onClick: (() -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
-    val cardModifier = if (onClick != null) {
-        Modifier
-            .fillMaxWidth()
-            .background(cardBg, RoundedCornerShape(20.dp))
-            .clickable(onClick = onClick)
-    } else {
-        Modifier
-            .fillMaxWidth()
-            .background(cardBg, RoundedCornerShape(20.dp))
-    }
+    val shape = RoundedCornerShape(20.dp)
 
     BentoCard(
-        modifier = cardModifier,
-        shape = RoundedCornerShape(20.dp)
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        shape = shape
     ) {
         content()
     }
@@ -1046,18 +990,13 @@ fun PhotosSegmentedTabs(
     onTabSelected: (Int) -> Unit,
     isDark: Boolean
 ) {
-    val containerBg = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0).copy(alpha = 0.6f)
+    val containerBg = if (isDark) Color(0xFF1E293B) else Color(0xFFE2E8F0).copy(alpha = 0.65f)
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(containerBg)
-            .border(
-                width = 1.dp,
-                color = if (isDark) Color.White.copy(alpha = 0.08f) else Color.Transparent,
-                shape = RoundedCornerShape(16.dp)
-            )
             .padding(4.dp)
     ) {
         Row(
@@ -1082,10 +1021,10 @@ fun PhotosSegmentedTabs(
                     onClick = { onTabSelected(index) },
                     modifier = Modifier
                         .weight(1f)
-                        .height(36.dp),
-                    shape = RoundedCornerShape(11.dp),
+                        .height(38.dp),
+                    shape = RoundedCornerShape(12.dp),
                     color = pillBg,
-                    shadowElevation = if (isSelected) (if (isDark) 3.dp else 1.5.dp) else 0.dp
+                    shadowElevation = if (isSelected) (if (isDark) 4.dp else 2.dp) else 0.dp
                 ) {
                     Box(contentAlignment = Alignment.Center) {
                         Text(
@@ -1261,7 +1200,7 @@ fun PhotosEmptyState(selectedTab: Int) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(vertical = 36.dp, horizontal = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -1279,7 +1218,7 @@ fun PhotosEmptyState(selectedTab: Int) {
                 tint = EmeraldPrimary
             )
         }
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = "No photos captured yet",
             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
