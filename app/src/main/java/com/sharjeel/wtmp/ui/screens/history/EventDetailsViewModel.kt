@@ -160,32 +160,6 @@ class EventDetailsViewModel @Inject constructor(
         }
     }
 
-    fun navigateToPrevious() {
-        if (_allEvents.value.isNotEmpty() && currentIndex > 0) {
-            currentIndex--
-            val next = _allEvents.value[currentIndex]
-            _event.value = next
-            _aiAnalysis.value = null
-            _aiError.value = null
-            _knownPersonName.value = null
-            syncPhotosFromEvent(next)
-            syncLocationFromEvent(next)
-        }
-    }
-
-    fun navigateToNext() {
-        if (_allEvents.value.isNotEmpty() && currentIndex < _allEvents.value.lastIndex) {
-            currentIndex++
-            val next = _allEvents.value[currentIndex]
-            _event.value = next
-            _aiAnalysis.value = null
-            _aiError.value = null
-            _knownPersonName.value = null
-            syncPhotosFromEvent(next)
-            syncLocationFromEvent(next)
-        }
-    }
-
     fun deleteEvent(event: SecurityEvent) {
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
