@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.sharjeel.wtmp.R
@@ -125,9 +126,14 @@ fun EventDetailsScreen(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val eventState by viewModel.event.collectAsStateWithLifecycle()
+    val frontPhotoPath by viewModel.frontPhotoPath.collectAsStateWithLifecycle()
+    val backPhotoPath by viewModel.backPhotoPath.collectAsStateWithLifecycle()
+    val isCapturingDualCamera by viewModel.isCapturingDualCamera.collectAsStateWithLifecycle()
     val aiAnalysis by viewModel.aiAnalysis.collectAsStateWithLifecycle()
     val isAiLoading by viewModel.isAiLoading.collectAsStateWithLifecycle()
+    val aiError by viewModel.aiError.collectAsStateWithLifecycle()
     val knownPersonName by viewModel.knownPersonName.collectAsStateWithLifecycle()
     val locationInfo by viewModel.locationInfo.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -163,16 +169,16 @@ fun EventDetailsScreen(
     val effectiveLocationInfo = remember(locationInfo, eventState, resolvedTitle, resolvedAddress) {
         val currentEvent = eventState
         val hasSavedCoords = currentEvent?.latitude != null && currentEvent.longitude != null
-        val lat = if (hasSavedCoords) currentEvent.latitude else 0.0
-        val lng = if (hasSavedCoords) currentEvent.longitude else 0.0
+        val lat = if (hasSavedCoords) currentEvent.latitude else locationInfo.latitude
+        val lng = if (hasSavedCoords) currentEvent.longitude else locationInfo.longitude
         val finalTitle = currentEvent?.locationName?.takeIf { it.isNotBlank() }
             ?: resolvedTitle
-            ?: "Location unavailable"
+            ?: locationInfo.title
         val finalAddress = if (hasSavedCoords) {
             resolvedAddress?.takeIf { it.isNotBlank() }
                 ?: String.format(Locale.getDefault(), "%.5f, %.5f", lat, lng)
         } else {
-            resolvedAddress ?: "No GPS coordinates recorded for this event"
+            resolvedAddress ?: locationInfo.address
         }
 
         locationInfo.copy(
@@ -185,15 +191,23 @@ fun EventDetailsScreen(
 
     EventDetailsContent(
         event = eventState,
+        frontPhotoPath = frontPhotoPath,
+        backPhotoPath = backPhotoPath,
+        isCapturingDualCamera = isCapturingDualCamera,
         aiAnalysis = aiAnalysis,
         isAiLoading = isAiLoading,
+        aiError = aiError,
         knownPersonName = knownPersonName,
         locationInfo = effectiveLocationInfo,
         locationAddressOverride = resolvedAddress,
         snackbarHostState = snackbarHostState,
         onNavigateBack = onNavigateBack,
+        onCaptureDualCamera = { viewModel.captureFrontAndBackPhotos(lifecycleOwner) },
         onShareEvent = { evt -> viewModel.shareReport(context, evt) },
-        onOpenMaps = { info -> viewModel.openLocationInMaps(context, info) },
+        onOpenMaps = { info ->
+            viewModel.updatePinnedCoordinates(info.latitude, info.longitude)
+            viewModel.openLocationInMaps(context, info)
+        },
         onMarkKnownPerson = { name -> viewModel.markAsKnownPerson(name) },
         onSavePhotos = { evt -> viewModel.savePhotosToGallery(evt) },
         onDeleteEvent = { evt -> viewModel.deleteEvent(evt) },
@@ -205,8 +219,12 @@ fun EventDetailsScreen(
 @Composable
 fun EventDetailsContent(
     event: SecurityEvent?,
+    frontPhotoPath: String? = null,
+    backPhotoPath: String? = null,
+    isCapturingDualCamera: Boolean = false,
     aiAnalysis: AiEventAnalysis?,
     isAiLoading: Boolean,
+    aiError: String? = null,
     knownPersonName: String? = null,
     locationInfo: EventLocationInfo = EventLocationInfo(
         title = "Location unavailable",
@@ -217,6 +235,7 @@ fun EventDetailsContent(
     locationAddressOverride: String? = null,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
     onNavigateBack: () -> Unit,
+    onCaptureDualCamera: () -> Unit = {},
     onShareEvent: (SecurityEvent) -> Unit = {},
     onOpenMaps: (EventLocationInfo) -> Unit = {},
     onMarkKnownPerson: (String) -> Unit = {},
@@ -322,6 +341,8 @@ fun EventDetailsContent(
                             EventMoreOptionsMenu(
                                 expanded = showMoreMenu,
                                 onAnalyze = triggerAiAnalysis,
+                                onCaptureDualCamera = onCaptureDualCamera,
+                                isCapturingDualCamera = isCapturingDualCamera,
                                 onSavePhotos = { showSavePhotosDialog = true },
                                 onRequestDelete = { showDeleteDialog = true },
                                 onDismiss = { showMoreMenu = false }
@@ -347,6 +368,9 @@ fun EventDetailsContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             if (event != null) {
+                val activeFrontPath = frontPhotoPath ?: event.evidencePath
+                val activeBackPath = backPhotoPath ?: event.secondaryEvidencePath
+
                 val isUnlockSuccess =
                     event.type == SecurityEventType.DEVICE_UNLOCKED ||
                             event.type == SecurityEventType.UNEXPECTED_UNLOCK
@@ -355,8 +379,8 @@ fun EventDetailsContent(
                     event.deviceState.takeIf { it.isNotBlank() }
                         ?: if (isUnlockSuccess) "Device unlocked successfully" else "Wrong PIN entered 3 times"
                 val statusColor = if (isUnlockSuccess) EmeraldPrimary else AlertRed
-                val hasEvidencePhoto = !event.evidencePath.isNullOrBlank()
-                val photoCount = if (!event.secondaryEvidencePath.isNullOrBlank()) 2 else if (hasEvidencePhoto) 1 else 2
+                val hasEvidencePhoto = !activeFrontPath.isNullOrBlank()
+                val photoCount = if (!activeBackPath.isNullOrBlank()) 2 else if (hasEvidencePhoto) 1 else 2
 
                 val hasSavedCoords = event.latitude != null && event.longitude != null
                 val activeLat = if (hasSavedCoords) event.latitude else null
@@ -378,15 +402,17 @@ fun EventDetailsContent(
                     latitude = activeLat ?: 0.0,
                     longitude = activeLng ?: 0.0
                 )
+
                 ReportEvidenceSection(
-                    frontPath = event.evidencePath,
-                    backPath = event.secondaryEvidencePath,
+                    frontPath = activeFrontPath,
+                    backPath = activeBackPath,
                     timestampText = timeLabelFormat.format(Date(event.timestamp)),
                     selectedIndex = selectedPhotoIndex.coerceIn(0, (photoCount - 1).coerceAtLeast(0)),
                     totalPhotos = photoCount,
                     onSelectPhoto = { index -> selectedPhotoIndex = index },
                     isDark = isDark
                 )
+
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
@@ -468,7 +494,7 @@ fun EventDetailsContent(
                             )
                             ReportDetailRow(
                                 label = "Camera",
-                                value = "Front · $photoCount ${if (photoCount == 1) "photo" else "photos"}",
+                                value = "Front & Back · $photoCount ${if (photoCount == 1) "photo" else "photos"}",
                                 valueColor = if (isDark) Color(0xFFD1D5DB) else Color(0xFF4B5563)
                             )
                             HorizontalDivider(
@@ -638,6 +664,7 @@ fun EventDetailsContent(
         AiAnalysisResultDialog(
             analysis = aiAnalysis,
             isLoading = isAiLoading,
+            errorMessage = aiError,
             onRetry = onAnalyzeEvent,
             onDismiss = { showAiResultDialog = false }
         )
@@ -645,7 +672,7 @@ fun EventDetailsContent(
 
     if (showDeleteDialog && event != null) {
         DeleteConfirmDialog(
-            photoCount = if (!event.evidencePath.isNullOrBlank()) 1 else 2,
+            photoCount = if (!event.secondaryEvidencePath.isNullOrBlank()) 2 else 1,
             onDismiss = { showDeleteDialog = false },
             onConfirm = {
                 onDeleteEvent(event)
@@ -668,7 +695,7 @@ fun EventDetailsContent(
 
     if (showSavePhotosDialog && event != null) {
         SavePhotosDialog(
-            photoCount = if (!event.evidencePath.isNullOrBlank()) 1 else 2,
+            photoCount = if (!event.secondaryEvidencePath.isNullOrBlank()) 2 else 1,
             onDismiss = { showSavePhotosDialog = false },
             onConfirm = {
                 onSavePhotos(event)
@@ -682,6 +709,7 @@ fun EventDetailsContent(
 fun AiAnalysisResultDialogContent(
     analysis: AiEventAnalysis?,
     isLoading: Boolean,
+    errorMessage: String? = null,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -855,9 +883,9 @@ fun AiAnalysisResultDialogContent(
                 }
             } else {
                 Text(
-                    text = "No analysis available yet. Tap Re-run to analyze this event.",
+                    text = errorMessage ?: "No analysis available yet. Tap Re-run to analyze this event.",
                     style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp),
-                    color = mutedColor
+                    color = if (errorMessage != null) AlertRed else mutedColor
                 )
             }
 
@@ -906,6 +934,7 @@ fun AiAnalysisResultDialogContent(
 fun AiAnalysisResultDialog(
     analysis: AiEventAnalysis?,
     isLoading: Boolean,
+    errorMessage: String? = null,
     onRetry: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -913,6 +942,7 @@ fun AiAnalysisResultDialog(
         AiAnalysisResultDialogContent(
             analysis = analysis,
             isLoading = isLoading,
+            errorMessage = errorMessage,
             onRetry = onRetry,
             onDismiss = onDismiss
         )
@@ -943,6 +973,8 @@ fun AiAnalysisResultDialogPreview() {
 fun EventMoreOptionsMenu(
     expanded: Boolean,
     onAnalyze: () -> Unit,
+    onCaptureDualCamera: () -> Unit,
+    isCapturingDualCamera: Boolean = false,
     onSavePhotos: () -> Unit,
     onRequestDelete: () -> Unit,
     onDismiss: () -> Unit
@@ -1000,6 +1032,31 @@ fun EventMoreOptionsMenu(
                         text = "Analyze with AI",
                         style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                         color = textColor,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(enabled = !isCapturingDualCamera) {
+                            onDismiss()
+                            onCaptureDualCamera()
+                        }
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.CameraAlt,
+                        contentDescription = null,
+                        tint = if (isCapturingDualCamera) mutedColor else EmeraldPrimary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isCapturingDualCamera) "Capturing..." else "Dual camera capture",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                        color = if (isCapturingDualCamera) mutedColor else textColor,
                         modifier = Modifier.weight(1f)
                     )
                 }
