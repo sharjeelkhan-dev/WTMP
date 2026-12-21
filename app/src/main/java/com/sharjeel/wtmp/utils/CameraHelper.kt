@@ -84,10 +84,6 @@ class CameraHelper(private val context: Context) {
             }
         }, ContextCompat.getMainExecutor(context))
     }
-
-    /**
-     * Executes photo capture flow and saves JPEG image into internal storage evidence directory.
-     */
     private suspend fun takePicture(): String? = suspendCancellableCoroutine { continuation ->
         val imageCapture = imageCapture ?: run {
             continuation.resume(null)
@@ -98,7 +94,6 @@ class CameraHelper(private val context: Context) {
         if (!evidenceDir.exists()) {
             evidenceDir.mkdirs()
         }
-
         val name = SimpleDateFormat(FILENAME_FORMAT, Locale.US)
             .format(System.currentTimeMillis())
         val photoFile = File(evidenceDir, "$name.jpg")
