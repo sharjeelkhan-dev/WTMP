@@ -89,7 +89,6 @@ class CameraHelper(private val context: Context) {
             continuation.resume(null)
             return@suspendCancellableCoroutine
         }
-
         val evidenceDir = File(context.filesDir, "evidence")
         if (!evidenceDir.exists()) {
             evidenceDir.mkdirs()
@@ -97,9 +96,7 @@ class CameraHelper(private val context: Context) {
         val name = SimpleDateFormat(FILENAME_FORMAT, Locale.US)
             .format(System.currentTimeMillis())
         val photoFile = File(evidenceDir, "$name.jpg")
-
         val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-
         imageCapture.takePicture(
             outputOptions,
             ContextCompat.getMainExecutor(context),
