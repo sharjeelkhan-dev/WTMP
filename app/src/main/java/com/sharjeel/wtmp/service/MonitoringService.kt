@@ -832,7 +832,6 @@ class MonitoringService : LifecycleService() {
         const val ACTION_FAILED_UNLOCK = "com.sharjeel.wtmp.action.FAILED_UNLOCK"
     }
 }
-
 class AdminReceiver : DeviceAdminReceiver() {
     @Deprecated("Deprecated in Java")
     override fun onPasswordFailed(context: Context, intent: Intent) {
