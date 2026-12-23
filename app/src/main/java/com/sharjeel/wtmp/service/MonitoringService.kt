@@ -120,6 +120,23 @@ class MonitoringService : LifecycleService() {
                         Log.d(TAG, "Failed unlock attempt captured via broadcast.")
                         handleSecurityEvent(isFailedAttempt = true)
                     }
+                    Intent.ACTION_AIRPLANE_MODE_CHANGED,
+                    "android.intent.action.SIM_STATE_CHANGED",
+                    "android.telephony.action.SIM_CARD_STATE_CHANGED" -> {
+                        val isLockDownEnabled = runCatching { repository.isLockDownGuardEnabled.first() }.getOrDefault(false)
+                        if (isLockDownEnabled) {
+                            Log.w(TAG, "Lock Down Triggered: Airplane mode or SIM state change detected!")
+                            handleSecurityEvent(isFailedAttempt = true)
+
+                            val isFakeShutdown = runCatching { repository.isFakeShutdownEnabled.first() }.getOrDefault(true)
+                            if (isFakeShutdown) {
+                                val shutdownIntent = Intent(context, com.sharjeel.wtmp.ui.screens.lockdown.FakeShutdownActivity::class.java).apply {
+                                    flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                                }
+                                context.startActivity(shutdownIntent)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -188,6 +205,9 @@ class MonitoringService : LifecycleService() {
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_USER_PRESENT)
             addAction(ACTION_FAILED_UNLOCK)
+            addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED)
+            addAction("android.intent.action.SIM_STATE_CHANGED")
+            addAction("android.telephony.action.SIM_CARD_STATE_CHANGED")
         }
         ContextCompat.registerReceiver(
             this,
