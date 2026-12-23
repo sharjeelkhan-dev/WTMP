@@ -2,16 +2,16 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- ================================================================= -->
-    <!-- 1. PERMISSIONS                                                    -->
-    <!-- ================================================================= -->
-
     <!-- Network Permissions for SMTP Alerts & WorkManager -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
     <!-- Hardware & Camera Permissions -->
     <uses-permission android:name="android.permission.CAMERA" />
+
+    <!-- SIM & Emergency SMS (Optional - verify Play policy before release) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+    <uses-permission android:name="android.permission.SEND_SMS" />
 
     <!-- System & Notification Permissions -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -38,21 +38,15 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
 
-    <!-- ================================================================= -->
-    <!-- 2. HARDWARE FEATURES                                              -->
-    <!-- ================================================================= -->
-
     <uses-feature
         android:name="android.hardware.camera"
         android:required="false" />
-
     <uses-feature
         android:name="android.hardware.camera.front"
         android:required="false" />
-
-    <!-- ================================================================= -->
-    <!-- 3. PACKAGE VISIBILITY QUERIES (Android 11+)                       -->
-    <!-- ================================================================= -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <queries>
         <package android:name="com.google.android.gm" />
@@ -62,10 +56,6 @@
         </intent>
     </queries>
 
-    <!-- ================================================================= -->
-    <!-- 4. APPLICATION CONFIGURATION                                      -->
-    <!-- ================================================================= -->
-
     <application
         android:name=".WTMPApplication"
         android:allowBackup="false"
@@ -74,9 +64,9 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.WTMP">
+        android:theme="@style/Theme.WTMP"
+        tools:targetApi="27">
 
-        <!-- Disable default WorkManager initializer so HiltWorkerFactory is used -->
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
@@ -88,11 +78,6 @@
                 tools:node="remove" />
         </provider>
 
-        <!-- ============================================================= -->
-        <!-- A. ACTIVITIES (User UI Components)                            -->
-        <!-- ============================================================= -->
-
-        <!-- Main Launcher Screen -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -100,18 +85,25 @@
             android:showWhenLocked="true"
             android:theme="@style/Theme.WTMP"
             android:turnScreenOn="true"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="adjustResize"
+            tools:ignore="UnusedAttribute">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
 
-        <!-- ============================================================= -->
-        <!-- B. SERVICES (Background Processing & Accessibility)           -->
-        <!-- ============================================================= -->
+        <activity
+            android:name=".service.PowerAuthActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar"
+            android:turnScreenOn="true"
+            android:windowSoftInputMode="adjustNothing"
+            tools:ignore="UnusedAttribute" />
 
-        <!-- Security Monitoring Service -->
         <service
             android:name=".service.MonitoringService"
             android:enabled="true"
@@ -122,7 +114,6 @@
                 android:value="Security monitoring for unauthorized access detection and evidence capture." />
         </service>
 
-        <!-- Anti-Theft Accessibility Service -->
         <service
             android:name=".service.AntiTheftService"
             android:exported="true"
@@ -135,11 +126,6 @@
                 android:resource="@xml/accessibility_service_config" />
         </service>
 
-        <!-- ============================================================= -->
-        <!-- C. BROADCAST RECEIVERS (System Events & Device Admin)        -->
-        <!-- ============================================================= -->
-
-        <!-- Standard Device Admin Receiver -->
         <receiver
             android:name=".service.AdminReceiver"
             android:description="@string/app_name"
@@ -151,12 +137,9 @@
                 android:resource="@xml/device_admin_sample" />
             <intent-filter>
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
-                <action android:name="android.app.action.ACTION_PASSWORD_FAILED" />
-                <action android:name="android.app.action.ACTION_PASSWORD_SUCCEEDED" />
             </intent-filter>
         </receiver>
 
-        <!-- Device Owner Receiver (Power Menu Suppression) -->
         <receiver
             android:name=".service.AntiTheftAdminReceiver"
             android:description="@string/app_name"
@@ -171,7 +154,6 @@
             </intent-filter>
         </receiver>
 
-        <!-- Device Boot Receiver -->
         <receiver
             android:name=".service.MonitoringReceiver"
             android:enabled="true"
