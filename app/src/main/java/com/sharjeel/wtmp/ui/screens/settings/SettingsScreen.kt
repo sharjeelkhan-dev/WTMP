@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.Vibration
@@ -148,6 +149,9 @@ fun SettingsScreen(
         onNotificationsToggle = viewModel::updateNotificationsEnabled,
         onIncludeLocationToggle = viewModel::updateIncludeLocation,
         onFakeCrashToggle = viewModel::updateFakeCrashScreen,
+        onSimRemovalAlarmToggle = viewModel::updateSimRemovalAlarm,
+        onLockQuickSettingsToggle = viewModel::updateLockQuickSettings,
+        onSaveEmergencySmsNumber = viewModel::updateEmergencySmsNumber,
         onSaveAlertEmail = viewModel::saveAlertEmailAddress,
         onSaveSenderCredentials = viewModel::saveSenderCredentials,
         onClearSenderCredentials = viewModel::clearSenderCredentials,
@@ -180,6 +184,9 @@ fun SettingsContent(
     onNotificationsToggle: (Boolean) -> Unit = {},
     onIncludeLocationToggle: (Boolean) -> Unit = {},
     onFakeCrashToggle: (Boolean) -> Unit = {},
+    onSimRemovalAlarmToggle: (Boolean) -> Unit = {},
+    onLockQuickSettingsToggle: (Boolean) -> Unit = {},
+    onSaveEmergencySmsNumber: (String) -> Unit = {},
     onSaveAlertEmail: (String) -> Unit = {},
     onSaveSenderCredentials: (String, String, String, Int) -> Unit = { _, _, _, _ -> },
     onClearSenderCredentials: () -> Unit = {},
@@ -196,6 +203,7 @@ fun SettingsContent(
 
     var showEmailDialog by remember { mutableStateOf(false) }
     var showSenderDialog by remember { mutableStateOf(false) }
+    var showEmergencySmsDialog by remember { mutableStateOf(false) }
     var showCameraDialog by remember { mutableStateOf(false) }
     var showPhotosCountDialog by remember { mutableStateOf(false) }
     var showWrongAttemptsDialog by remember { mutableStateOf(false) }
@@ -218,6 +226,12 @@ fun SettingsContent(
         "Set account >"
     } else {
         "$senderEmail >"
+    }
+
+    val emergencySmsRowValue = if (uiState.emergencySmsNumber.isBlank()) {
+        "Set number >"
+    } else {
+        "${uiState.emergencySmsNumber} >"
     }
 
     Scaffold(
@@ -317,7 +331,8 @@ fun SettingsContent(
             }
 
             val searchHasResults = matchesSearch("profile", "account", "pro", "subscription", "wtmp") ||
-                    matchesSearch("protection", "capture", "intruder", "photo", "camera", "attempts", "unlock", "anti-theft") ||
+                    matchesSearch("protection", "capture", "intruder", "photo", "camera", "attempts", "unlock", "anti-theft", "fingerprint", "power") ||
+                    matchesSearch("sim", "swap", "alarm", "sms", "quick", "settings", "shade", "panel", "lock") ||
                     matchesSearch("alerts", "notifications", "alarm", "sound", "vibration", "sender", "smtp", "password", "recipient", "email", "location") ||
                     matchesSearch("backup", "storage", "drive", "delete", "theme", "appearance", "clear", "logs") ||
                     matchesSearch("privacy", "security", "lock", "biometric", "fingerprint", "face", "hide", "icon", "crash") ||
@@ -441,12 +456,12 @@ fun SettingsContent(
                 }
             }
 
-            if (matchesSearch("protection", "capture", "intruder", "photo", "camera", "attempts", "unlock", "anti-theft")) {
+            if (matchesSearch("protection", "capture", "intruder", "photo", "camera", "attempts", "unlock", "anti-theft", "fingerprint", "power")) {
                 item {
                     SettingsSectionGroup(
                         title = "PROTECTION",
                         isDark = isDark,
-                        footerText = "Photos are captured silently during security events with zero UI shutter interruption."
+                        footerText = "Photos are captured silently during security events. Anti-theft protection gates the power menu behind fingerprint verification."
                     ) {
                         SettingsSwitchRow(
                             icon = Icons.Default.CameraAlt,
@@ -491,9 +506,43 @@ fun SettingsContent(
                         SettingsSwitchRow(
                             icon = Icons.Default.Shield,
                             iconBg = Color(0xFF0F766E),
-                            title = "Anti-theft protection",
+                            title = "Anti-theft power menu gate",
                             checked = uiState.isAntiTheftEnabled,
                             onCheckedChange = onAntiTheftToggle
+                        )
+                    }
+                }
+            }
+
+            if (matchesSearch("sim", "swap", "alarm", "sms", "quick", "settings", "shade", "panel", "lock")) {
+                item {
+                    SettingsSectionGroup(
+                        title = "LOCK SCREEN & SIM GUARD",
+                        isDark = isDark,
+                        footerText = "Auto-dismisses the Quick Settings panel on the lock screen and triggers siren/SMS alerts on SIM removal."
+                    ) {
+                        SettingsSwitchRow(
+                            icon = Icons.Default.Lock,
+                            iconBg = Color(0xFFDC2626),
+                            title = "Lock quick settings on lock screen",
+                            checked = uiState.isLockQuickSettingsEnabled,
+                            onCheckedChange = onLockQuickSettingsToggle
+                        )
+                        SettingsDivider(isDark = isDark)
+                        SettingsSwitchRow(
+                            icon = Icons.AutoMirrored.Filled.VolumeUp,
+                            iconBg = Color(0xFF8B5CF6),
+                            title = "Siren alarm on SIM removal",
+                            checked = uiState.isSimRemovalAlarmEnabled,
+                            onCheckedChange = onSimRemovalAlarmToggle
+                        )
+                        SettingsDivider(isDark = isDark)
+                        SettingsValueRow(
+                            icon = Icons.Default.Sms,
+                            iconBg = Color(0xFF16A34A),
+                            title = "Emergency SMS number",
+                            value = emergencySmsRowValue,
+                            onClick = { showEmergencySmsDialog = true }
                         )
                     }
                 }
@@ -698,7 +747,7 @@ fun SettingsContent(
                             trailingIcon = Icons.Default.OpenInNew,
                             onClick = {
                                 infoDialogData = "Help Centre & Setup Guide" to
-                                        "1. PERMISSIONS & ADMIN\nEnable Device Admin and Camera permissions so WTMP can capture silent intruder evidence.\n\n2. AUTOMATIC SMTP ALERTS\nUnder Alerts, set your Sender Gmail + 16-character App Password (requires 2-Step Verification) and enter your Recipient Email.\n\n3. ANTI-THEFT & LOCK\nEnable Anti-Theft Protection to intercept unauthorized power menu access when device is locked.\n\n4. HIDE ICON & FAKE CRASH\nUse Fake Crash or Hide Icon for enhanced disguise. Access WTMP from Android Settings > Apps if hidden."
+                                        "1. PERMISSIONS & ADMIN\nEnable Device Admin and Camera permissions so WTMP can capture silent intruder evidence.\n\n2. AUTOMATIC SMTP ALERTS\nUnder Alerts, set your Sender Gmail + 16-character App Password (requires 2-Step Verification) and enter your Recipient Email.\n\n3. ANTI-THEFT & LOCK\nEnable Anti-Theft Power Menu Gate to require fingerprint verification before opening the power menu.\n\n4. QUICK SETTINGS LOCK\nEnable Lock quick settings on lock screen to auto-dismiss the shade while locked."
                             }
                         )
                         SettingsDivider(isDark = isDark)
@@ -747,6 +796,17 @@ fun SettingsContent(
                 )
             }
         }
+    }
+
+    if (showEmergencySmsDialog) {
+        SetEmergencySmsDialog(
+            currentNumber = uiState.emergencySmsNumber,
+            onSave = { number ->
+                onSaveEmergencySmsNumber(number)
+                showEmergencySmsDialog = false
+            },
+            onDismiss = { showEmergencySmsDialog = false }
+        )
     }
 
     if (showSenderDialog) {
@@ -964,6 +1024,89 @@ fun SettingsContent(
 }
 
 @Composable
+private fun SetEmergencySmsDialog(
+    currentNumber: String,
+    onSave: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val isDark = isSystemInDarkTheme()
+    val dialogBg = if (isDark) Color(0xFF1E293B) else Color.White
+    val textColor = if (isDark) Color.White else Color(0xFF0F172A)
+    val mutedColor = if (isDark) Color(0xFF94A3B8) else Color(0xFF64748B)
+    val fieldBg = if (isDark) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+
+    var draftNumber by remember(currentNumber) { mutableStateOf(currentNumber) }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = dialogBg,
+            shadowElevation = 6.dp,
+            tonalElevation = 0.dp
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Emergency SMS Number",
+                    style = MaterialTheme.typography.titleLarge.copy(
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 19.sp
+                    ),
+                    color = textColor
+                )
+
+                Text(
+                    text = "Enter a trusted phone number for covert SIM removal or lockdown alerts.",
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+                    color = mutedColor
+                )
+
+                OutlinedTextField(
+                    value = draftNumber,
+                    onValueChange = { draftNumber = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    placeholder = { Text("+923001234567", fontSize = 13.sp, color = mutedColor) },
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = SwitchActiveGreen,
+                        unfocusedBorderColor = Color.Transparent,
+                        focusedContainerColor = fieldBg,
+                        unfocusedContainerColor = fieldBg,
+                        focusedTextColor = textColor,
+                        unfocusedTextColor = textColor
+                    )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("Cancel", color = mutedColor)
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { onSave(draftNumber) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = SwitchActiveGreen)
+                    ) {
+                        Text("Save", color = Color.White, fontSize = 14.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SingleChoiceSettingsDialog(
     title: String,
     subtitle: String,
@@ -1093,6 +1236,10 @@ private fun SetSenderAccountDialog(
     var draftPort by remember(currentPort) { mutableStateOf(currentPort.ifBlank { "587" }) }
     var errorText by remember { mutableStateOf<String?>(null) }
     var isSubmitting by remember { mutableStateOf(false) }
+
+    LaunchedEffect(currentEmail, hasSavedPassword) {
+        isSubmitting = false
+    }
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
