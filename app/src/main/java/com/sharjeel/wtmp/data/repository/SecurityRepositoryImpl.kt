@@ -8,6 +8,7 @@ import com.sharjeel.wtmp.model.SecurityEvent
 import com.sharjeel.wtmp.model.SecurityEventType
 import com.sharjeel.wtmp.repository.UserPreferencesRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import javax.inject.Inject
 
@@ -58,7 +59,7 @@ class SecurityRepositoryImpl @Inject constructor(
     override val isAlarmEnabled: Flow<Boolean> = userPreferencesRepository.isAlarmEnabled
     override val isVibrationEnabled: Flow<Boolean> = userPreferencesRepository.isVibrationEnabled
     override val isAntiTheftEnabled: Flow<Boolean> = userPreferencesRepository.isAntiTheftEnabled
-    override val isProtectionActive: Flow<Boolean> = userPreferencesRepository.isBiometricEnabled
+    override val isProtectionActive: Flow<Boolean> = userPreferencesRepository.isProtectionActive
 
     override val captureIntruderPhoto: Flow<Boolean> = userPreferencesRepository.captureIntruderPhoto
     override val cameraLens: Flow<String> = userPreferencesRepository.cameraLens
@@ -71,6 +72,17 @@ class SecurityRepositoryImpl @Inject constructor(
     override val fakeCrashScreen: Flow<Boolean> = userPreferencesRepository.fakeCrashScreen
     override val secretCode: Flow<String> = userPreferencesRepository.secretCode
 
+    // Deprecated interface stubs (kept only for binary/source compatibility until SecurityRepository is updated)
+    @Deprecated("Removed legacy Lock Down Guard feature")
+    override val isLockDownGuardEnabled: Flow<Boolean> = flowOf(false)
+
+    @Deprecated("Removed legacy Fake Shutdown feature")
+    override val isFakeShutdownEnabled: Flow<Boolean> = flowOf(false)
+
+    override val isSimRemovalAlarmEnabled: Flow<Boolean> = userPreferencesRepository.isSimRemovalAlarmEnabled
+    val isLockQuickSettingsEnabled: Flow<Boolean> = userPreferencesRepository.isLockQuickSettingsEnabled
+    override val emergencySmsNumber: Flow<String> = userPreferencesRepository.emergencySmsNumber
+
     // =================================================================
     // 3. PREFERENCE WRITE OPERATIONS (MUTATORS)
     // =================================================================
@@ -79,7 +91,7 @@ class SecurityRepositoryImpl @Inject constructor(
     override suspend fun setThemeMode(mode: String) = userPreferencesRepository.setThemeMode(mode)
     override suspend fun setBiometricEnabled(enabled: Boolean) = userPreferencesRepository.setBiometricEnabled(enabled)
     override suspend fun setDetectionSensitivity(sensitivity: Float) = userPreferencesRepository.setDetectionSensitivity(sensitivity)
-    override suspend fun setProtectionActive(active: Boolean) = userPreferencesRepository.setBiometricEnabled(active)
+    override suspend fun setProtectionActive(active: Boolean) = userPreferencesRepository.setProtectionActive(active)
     override suspend fun setAutoDeletePeriod(days: Int) = userPreferencesRepository.setAutoDeletePeriod(days)
     override suspend fun setAlarmEnabled(enabled: Boolean) = userPreferencesRepository.setAlarmEnabled(enabled)
     override suspend fun setVibrationEnabled(enabled: Boolean) = userPreferencesRepository.setVibrationEnabled(enabled)
@@ -114,6 +126,21 @@ class SecurityRepositoryImpl @Inject constructor(
 
     override suspend fun setSecretCode(code: String) =
         userPreferencesRepository.setSecretCode(code)
+
+    @Deprecated("Removed legacy Lock Down Guard feature", ReplaceWith("Unit"))
+    override suspend fun setLockDownGuardEnabled(enabled: Boolean) = Unit
+
+    @Deprecated("Removed legacy Fake Shutdown feature", ReplaceWith("Unit"))
+    override suspend fun setFakeShutdownEnabled(enabled: Boolean) = Unit
+
+    override suspend fun setSimRemovalAlarmEnabled(enabled: Boolean) =
+        userPreferencesRepository.setSimRemovalAlarmEnabled(enabled)
+
+    suspend fun setLockQuickSettingsEnabled(enabled: Boolean) =
+        userPreferencesRepository.setLockQuickSettingsEnabled(enabled)
+
+    override suspend fun setEmergencySmsNumber(number: String) =
+        userPreferencesRepository.setEmergencySmsNumber(number)
 
     // =================================================================
     // 4. DATA MAPPERS (ENTITY <-> DOMAIN CONVERSIONS)
