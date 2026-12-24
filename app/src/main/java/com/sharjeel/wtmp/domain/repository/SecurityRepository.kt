@@ -48,6 +48,11 @@ interface SecurityRepository {
     val fakeCrashScreen: Flow<Boolean>
     val secretCode: Flow<String>
 
+    val isLockDownGuardEnabled: Flow<Boolean>
+    val isFakeShutdownEnabled: Flow<Boolean>
+    val isSimRemovalAlarmEnabled: Flow<Boolean>
+    val emergencySmsNumber: Flow<String>
+
     // =================================================================
     // 3. PREFERENCE WRITE OPERATIONS (SETTERS)
     // =================================================================
@@ -87,6 +92,14 @@ interface SecurityRepository {
     suspend fun setHideAppIcon(enabled: Boolean)
 
     suspend fun setFakeCrashScreen(enabled: Boolean)
+
+    suspend fun setLockDownGuardEnabled(enabled: Boolean)
+
+    suspend fun setFakeShutdownEnabled(enabled: Boolean)
+
+    suspend fun setSimRemovalAlarmEnabled(enabled: Boolean)
+
+    suspend fun setEmergencySmsNumber(number: String)
 
     suspend fun setSecretCode(code: String)
 }
