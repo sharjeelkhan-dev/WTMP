@@ -18,6 +18,7 @@ import com.sharjeel.wtmp.model.SecurityEventType
 import com.sharjeel.wtmp.repository.UserPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -30,6 +31,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 import javax.inject.Inject
 
 data class SettingsUiState(
@@ -48,6 +50,9 @@ data class SettingsUiState(
     val notificationsEnabled: Boolean = true,
     val includeLocation: Boolean = true,
     val fakeCrashScreen: Boolean = false,
+    val isSimRemovalAlarmEnabled: Boolean = true,
+    val isLockQuickSettingsEnabled: Boolean = false,
+    val emergencySmsNumber: String = "",
     val unreadActivityCount: Int = 0,
     val alertEmailInterval: String = "Instant",
     val alertEmailRecipient: String = "",
@@ -77,6 +82,7 @@ class SettingsViewModel @Inject constructor(
         private const val KEY_SMTP_HOST = "smtp_host"
         private const val KEY_SMTP_PORT = "smtp_port"
         private const val KEY_LAST_ALERTED_EVENT_ID = "last_alerted_event_id"
+        private const val DAY_MS = 86_400_000L
         const val WORK_NAME_INTRUDER_EMAIL_ALERT = "wtmp_intruder_email_alert_work"
     }
 
@@ -94,6 +100,8 @@ class SettingsViewModel @Inject constructor(
             smtpPort = alertPrefs.getInt(KEY_SMTP_PORT, 587).toString()
         )
     )
+
+    private val _storageState = MutableStateFlow(Pair("0.0 MB of 500 MB", 0.01f))
 
     private val _feedbackMessage = MutableSharedFlow<String>(extraBufferCapacity = 2)
     val feedbackMessage: SharedFlow<String> = _feedbackMessage.asSharedFlow()
@@ -130,9 +138,16 @@ class SettingsViewModel @Inject constructor(
             repository.notificationsEnabled,
             repository.includeLocation,
             repository.fakeCrashScreen
-        ) { extraFlows: Array<Any?> -> extraFlows }
-    ) { settingsArray, extra, sender, extraPrefsArray ->
-        val (storageFormatted, storageProg) = calculateStorageUsage()
+        ) { extraFlows: Array<Any?> -> extraFlows },
+        combine(
+            repository.isSimRemovalAlarmEnabled,
+            userPreferencesRepository.isLockQuickSettingsEnabled,
+            repository.emergencySmsNumber,
+            _storageState
+        ) { flows: Array<Any?> -> flows }
+    ) { settingsArray, extra, sender, extraPrefsArray, lockDownArray ->
+        @Suppress("UNCHECKED_CAST")
+        val storagePair = lockDownArray[3] as Pair<String, Float>
         SettingsUiState(
             themeMode = settingsArray[0] as String,
             isBiometricEnabled = settingsArray[1] as Boolean,
@@ -149,6 +164,9 @@ class SettingsViewModel @Inject constructor(
             notificationsEnabled = extraPrefsArray[5] as Boolean,
             includeLocation = extraPrefsArray[6] as Boolean,
             fakeCrashScreen = extraPrefsArray[7] as Boolean,
+            isSimRemovalAlarmEnabled = lockDownArray[0] as Boolean,
+            isLockQuickSettingsEnabled = lockDownArray[1] as Boolean,
+            emergencySmsNumber = lockDownArray[2] as String,
             unreadActivityCount = extra.unread,
             alertEmailInterval = extra.emailInterval,
             alertEmailRecipient = extra.recipientEmail,
@@ -156,8 +174,8 @@ class SettingsViewModel @Inject constructor(
             hasSenderPassword = sender.hasSenderPassword,
             smtpHost = sender.smtpHost,
             smtpPort = sender.smtpPort,
-            storageText = storageFormatted,
-            storageProgress = storageProg,
+            storageText = storagePair.first,
+            storageProgress = storagePair.second,
             appVersionText = getAppVersionString(),
             isLoading = false
         )
@@ -176,8 +194,15 @@ class SettingsViewModel @Inject constructor(
 
     init {
         syncInitialEmailPrefsFromDataStore()
+        refreshStorageUsage()
         observeUnauthorizedEventsForWorkManager()
         performAutoDeleteCleanup()
+    }
+
+    fun refreshStorageUsage() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _storageState.value = calculateStorageUsage()
+        }
     }
 
     private fun calculateStorageUsage(): Pair<String, Float> {
@@ -196,9 +221,9 @@ class SettingsViewModel @Inject constructor(
         val mbUsed = totalBytes / (1024f * 1024f)
         val formatted = if (mbUsed < 0.1f) {
             val kbUsed = totalBytes / 1024f
-            String.format(java.util.Locale.getDefault(), "%.1f KB of 500 MB", kbUsed)
+            String.format(Locale.getDefault(), "%.1f KB of 500 MB", kbUsed)
         } else {
-            String.format(java.util.Locale.getDefault(), "%.1f MB of 500 MB", mbUsed)
+            String.format(Locale.getDefault(), "%.1f MB of 500 MB", mbUsed)
         }
         val progress = (mbUsed / 500f).coerceIn(0.01f, 1f)
         return Pair(formatted, progress)
@@ -218,9 +243,9 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun performAutoDeleteCleanup() {
-        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+        viewModelScope.launch(Dispatchers.IO) {
             val days = runCatching { repository.autoDeletePeriod.first() }.getOrDefault(30)
-            val cutoffTimestamp = System.currentTimeMillis() - (days * 86400000L)
+            val cutoffTimestamp = System.currentTimeMillis() - (days.toLong() * DAY_MS)
             repository.deleteOlderThan(cutoffTimestamp)
             runCatching {
                 appContext.filesDir?.listFiles()?.forEach { file ->
@@ -229,6 +254,7 @@ class SettingsViewModel @Inject constructor(
                     }
                 }
             }
+            _storageState.value = calculateStorageUsage()
         }
     }
 
@@ -287,6 +313,7 @@ class SettingsViewModel @Inject constructor(
                         userPreferencesRepository.alertEmailInterval.first()
                     }.getOrDefault("Instant")
                     val recipient = _alertEmailRecipient.value.trim()
+                        .ifBlank { runCatching { userPreferencesRepository.alertEmailRecipient.first().trim() }.getOrDefault("") }
                     if (interval == "Off" || recipient.isBlank()) return@collect
 
                     val isUnauthorizedEvent =
@@ -407,55 +434,53 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    private fun enqueueIntruderAlertWork(
+    private suspend fun enqueueIntruderAlertWork(
         recipientEmail: String,
         interval: String,
         event: SecurityEvent
     ) {
-        viewModelScope.launch {
-            val includeLocation = runCatching { repository.includeLocation.first() }.getOrDefault(true)
-            val captureEnabled = runCatching { repository.captureIntruderPhoto.first() }.getOrDefault(true)
+        val includeLocation = runCatching { repository.includeLocation.first() }.getOrDefault(true)
+        val captureEnabled = runCatching { repository.captureIntruderPhoto.first() }.getOrDefault(true)
 
-            val locationSummary = if (!includeLocation) {
-                "Location hidden by user preference"
-            } else {
-                event.locationName?.takeIf { it.isNotBlank() }
-                    ?: if (event.latitude != null && event.longitude != null) {
-                        "${event.latitude}, ${event.longitude}"
-                    } else {
-                        "Location unavailable"
-                    }
-            }
-
-            val frontPhoto = if (captureEnabled) event.evidencePath.orEmpty() else ""
-            val backPhoto = if (captureEnabled) event.secondaryEvidencePath.orEmpty() else ""
-
-            val inputData = Data.Builder()
-                .putString(IntruderAlertWorker.KEY_RECIPIENT_EMAIL, recipientEmail)
-                .putString(IntruderAlertWorker.KEY_INTERVAL, interval)
-                .putString(IntruderAlertWorker.KEY_EVENT_ID, event.id)
-                .putString(IntruderAlertWorker.KEY_EVENT_TYPE, event.type.title)
-                .putLong(IntruderAlertWorker.KEY_TIMESTAMP, event.timestamp)
-                .putString(IntruderAlertWorker.KEY_LOCATION, locationSummary)
-                .putString(IntruderAlertWorker.KEY_FRONT_PHOTO, frontPhoto)
-                .putString(IntruderAlertWorker.KEY_BACK_PHOTO, backPhoto)
-                .build()
-
-            val constraints = Constraints.Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-
-            val workRequest = OneTimeWorkRequestBuilder<IntruderAlertWorker>()
-                .setInputData(inputData)
-                .setConstraints(constraints)
-                .build()
-
-            WorkManager.getInstance(appContext).enqueueUniqueWork(
-                WORK_NAME_INTRUDER_EMAIL_ALERT,
-                ExistingWorkPolicy.REPLACE,
-                workRequest
-            )
+        val locationSummary = if (!includeLocation) {
+            "Location hidden by user preference"
+        } else {
+            event.locationName?.takeIf { it.isNotBlank() }
+                ?: if (event.latitude != null && event.longitude != null) {
+                    "${event.latitude}, ${event.longitude}"
+                } else {
+                    "Location unavailable"
+                }
         }
+
+        val frontPhoto = if (captureEnabled) event.evidencePath.orEmpty() else ""
+        val backPhoto = if (captureEnabled) event.secondaryEvidencePath.orEmpty() else ""
+
+        val inputData = Data.Builder()
+            .putString(IntruderAlertWorker.KEY_RECIPIENT_EMAIL, recipientEmail)
+            .putString(IntruderAlertWorker.KEY_INTERVAL, interval)
+            .putString(IntruderAlertWorker.KEY_EVENT_ID, event.id)
+            .putString(IntruderAlertWorker.KEY_EVENT_TYPE, event.type.title)
+            .putLong(IntruderAlertWorker.KEY_TIMESTAMP, event.timestamp)
+            .putString(IntruderAlertWorker.KEY_LOCATION, locationSummary)
+            .putString(IntruderAlertWorker.KEY_FRONT_PHOTO, frontPhoto)
+            .putString(IntruderAlertWorker.KEY_BACK_PHOTO, backPhoto)
+            .build()
+
+        val constraints = Constraints.Builder()
+            .setRequiredNetworkType(NetworkType.CONNECTED)
+            .build()
+
+        val workRequest = OneTimeWorkRequestBuilder<IntruderAlertWorker>()
+            .setInputData(inputData)
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(appContext).enqueueUniqueWork(
+            WORK_NAME_INTRUDER_EMAIL_ALERT,
+            ExistingWorkPolicy.REPLACE,
+            workRequest
+        )
     }
 
     fun updateTheme(mode: String) {
@@ -500,6 +525,29 @@ class SettingsViewModel @Inject constructor(
     fun updateAntiTheft(enabled: Boolean) {
         viewModelScope.launch {
             repository.setAntiTheftEnabled(enabled)
+        }
+    }
+
+    fun updateSimRemovalAlarm(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setSimRemovalAlarmEnabled(enabled)
+        }
+    }
+
+    fun updateLockQuickSettings(enabled: Boolean) {
+        viewModelScope.launch {
+            userPreferencesRepository.setLockQuickSettingsEnabled(enabled)
+            _feedbackMessage.tryEmit(
+                if (enabled) "Lock screen quick settings guard enabled"
+                else "Lock screen quick settings guard disabled"
+            )
+        }
+    }
+
+    fun updateEmergencySmsNumber(number: String) {
+        val cleaned = number.trim().filterIndexed { index, ch -> ch.isDigit() || (index == 0 && ch == '+') }
+        viewModelScope.launch {
+            repository.setEmergencySmsNumber(cleaned)
         }
     }
 
@@ -560,6 +608,7 @@ class SettingsViewModel @Inject constructor(
     fun clearData() {
         viewModelScope.launch {
             repository.deleteOlderThan(System.currentTimeMillis())
+            refreshStorageUsage()
             _feedbackMessage.tryEmit("Security history cleared.")
         }
     }
