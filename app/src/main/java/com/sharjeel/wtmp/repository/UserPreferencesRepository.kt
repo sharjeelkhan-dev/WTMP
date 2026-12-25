@@ -4,12 +4,15 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.map
+import java.io.IOException
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -53,62 +56,73 @@ class UserPreferencesRepository @Inject constructor(
         val HIDE_APP_ICON = booleanPreferencesKey("hide_app_icon")
         val FAKE_CRASH_SCREEN = booleanPreferencesKey("fake_crash_screen")
         val SECRET_CODE = stringPreferencesKey("secret_code")
+
+        val IS_SIM_REMOVAL_ALARM_ENABLED = booleanPreferencesKey("is_sim_removal_alarm_enabled")
+        val IS_LOCK_QUICK_SETTINGS_ENABLED = booleanPreferencesKey("is_lock_quick_settings_enabled")
+        val EMERGENCY_SMS_NUMBER = stringPreferencesKey("emergency_sms_number")
+        val IS_PROTECTION_ACTIVE = booleanPreferencesKey("is_protection_active")
     }
 
-    val lastVisitedActivityTimestamp: Flow<Long> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.LAST_VISITED_ACTIVITY_TIMESTAMP] ?: (System.currentTimeMillis() + 864000000000L)
+    private val safePreferences: Flow<Preferences> = dataStore.data.catch { exception ->
+        if (exception is IOException) {
+            emit(emptyPreferences())
+        } else {
+            throw exception
+        }
+    }
+
+    private suspend fun <T> updatePref(key: Preferences.Key<T>, value: T) {
+        dataStore.edit { preferences ->
+            preferences[key] = value
+        }
+    }
+
+    val lastVisitedActivityTimestamp: Flow<Long> = safePreferences.map { preferences ->
+        preferences[PreferencesKeys.LAST_VISITED_ACTIVITY_TIMESTAMP] ?: 0L
     }
 
     suspend fun setLastVisitedActivityTimestamp(timestamp: Long) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.LAST_VISITED_ACTIVITY_TIMESTAMP] = timestamp
-        }
+        updatePref(PreferencesKeys.LAST_VISITED_ACTIVITY_TIMESTAMP, timestamp)
     }
 
-    val isCloudBackupEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_CLOUD_BACKUP_ENABLED] ?: false
+    val isCloudBackupEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_CLOUD_BACKUP_ENABLED] ?: false
     }
 
-    val alertEmailInterval: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.ALERT_EMAIL_INTERVAL] ?: "Instant"
+    val alertEmailInterval: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.ALERT_EMAIL_INTERVAL] ?: "Instant"
     }
 
-    val alertEmailRecipient: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.ALERT_EMAIL_RECIPIENT].orEmpty().trim()
+    val alertEmailRecipient: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.ALERT_EMAIL_RECIPIENT].orEmpty().trim()
     }
 
-    val senderEmail: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SENDER_EMAIL].orEmpty().trim()
+    val senderEmail: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.SENDER_EMAIL].orEmpty().trim()
     }
 
-    val senderAppPassword: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SENDER_APP_PASSWORD].orEmpty().trim()
+    val senderAppPassword: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.SENDER_APP_PASSWORD].orEmpty().trim()
     }
 
-    val smtpHost: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SMTP_HOST].orEmpty().trim().ifBlank { "smtp.gmail.com" }
+    val smtpHost: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.SMTP_HOST].orEmpty().trim().ifBlank { "smtp.gmail.com" }
     }
 
-    val smtpPort: Flow<Int> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SMTP_PORT] ?: 587
+    val smtpPort: Flow<Int> = safePreferences.map {
+        it[PreferencesKeys.SMTP_PORT] ?: 587
     }
 
     suspend fun setCloudBackupEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_CLOUD_BACKUP_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.IS_CLOUD_BACKUP_ENABLED, enabled)
     }
 
     suspend fun setAlertEmailInterval(interval: String) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ALERT_EMAIL_INTERVAL] = interval.trim().ifBlank { "Instant" }
-        }
+        updatePref(PreferencesKeys.ALERT_EMAIL_INTERVAL, interval.trim().ifBlank { "Instant" })
     }
 
     suspend fun setAlertEmailRecipient(email: String) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.ALERT_EMAIL_RECIPIENT] = email.trim()
-        }
+        updatePref(PreferencesKeys.ALERT_EMAIL_RECIPIENT, email.trim())
     }
 
     suspend fun setSenderCredentials(
@@ -143,192 +157,195 @@ class UserPreferencesRepository @Inject constructor(
     // 2. ONBOARDING PREFERENCES
     // =================================================================
 
-    val hasCompletedOnboarding: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] ?: false
+    val hasCompletedOnboarding: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.HAS_COMPLETED_ONBOARDING] ?: false
     }
 
     suspend fun setOnboardingCompleted() {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.HAS_COMPLETED_ONBOARDING] = true
-        }
+        updatePref(PreferencesKeys.HAS_COMPLETED_ONBOARDING, true)
     }
 
     // =================================================================
     // 3. SETTINGS READ FLOWS
     // =================================================================
 
-    val themeMode: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.THEME_MODE] ?: "System"
+    val themeMode: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.THEME_MODE] ?: "System"
     }
 
-    val isBiometricEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_BIOMETRIC_ENABLED] ?: false
+    val isBiometricEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_BIOMETRIC_ENABLED] ?: false
     }
 
-    val detectionSensitivity: Flow<Float> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.DETECTION_SENSITIVITY] ?: 0.5f
+    val detectionSensitivity: Flow<Float> = safePreferences.map {
+        it[PreferencesKeys.DETECTION_SENSITIVITY] ?: 0.5f
     }
 
-    val autoDeletePeriod: Flow<Int> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.AUTO_DELETE_PERIOD] ?: 30
+    val autoDeletePeriod: Flow<Int> = safePreferences.map {
+        it[PreferencesKeys.AUTO_DELETE_PERIOD] ?: 30
     }
 
-    val isAlarmEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_ALARM_ENABLED] ?: true
+    val isAlarmEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_ALARM_ENABLED] ?: true
     }
 
-    val isVibrationEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_VIBRATION_ENABLED] ?: true
+    val isVibrationEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_VIBRATION_ENABLED] ?: true
     }
 
-    val isAntiTheftEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.IS_ANTI_THEFT_ENABLED] ?: false
+    val isAntiTheftEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_ANTI_THEFT_ENABLED] ?: false
     }
 
-    val captureIntruderPhoto: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.CAPTURE_INTRUDER_PHOTO] ?: true
+    val captureIntruderPhoto: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.CAPTURE_INTRUDER_PHOTO] ?: true
     }
 
-    val cameraLens: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.CAMERA_LENS].orEmpty().trim().ifBlank { "Front" }
+    val cameraLens: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.CAMERA_LENS].orEmpty().trim().ifBlank { "Front" }
     }
 
-    val photosPerAttempt: Flow<Int> = dataStore.data.map { preferences ->
-        (preferences[PreferencesKeys.PHOTOS_PER_ATTEMPT] ?: 2).coerceIn(1, 2)
+    val photosPerAttempt: Flow<Int> = safePreferences.map {
+        (it[PreferencesKeys.PHOTOS_PER_ATTEMPT] ?: 2).coerceIn(1, 2)
     }
 
-    val wrongAttemptsBeforeCapture: Flow<Int> = dataStore.data.map { preferences ->
-        (preferences[PreferencesKeys.WRONG_ATTEMPTS_BEFORE_CAPTURE] ?: 1).coerceAtLeast(1)
+    val wrongAttemptsBeforeCapture: Flow<Int> = safePreferences.map {
+        (it[PreferencesKeys.WRONG_ATTEMPTS_BEFORE_CAPTURE] ?: 1).coerceAtLeast(1)
     }
 
-    val captureOnUnlock: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.CAPTURE_ON_UNLOCK] ?: false
+    val captureOnUnlock: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.CAPTURE_ON_UNLOCK] ?: false
     }
 
-    val notificationsEnabled: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true
+    val notificationsEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.NOTIFICATIONS_ENABLED] ?: true
     }
 
-    val includeLocation: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.INCLUDE_LOCATION] ?: true
+    val includeLocation: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.INCLUDE_LOCATION] ?: true
     }
 
-    val hideAppIcon: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.HIDE_APP_ICON] ?: false
+    val hideAppIcon: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.HIDE_APP_ICON] ?: false
     }
 
-    val fakeCrashScreen: Flow<Boolean> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.FAKE_CRASH_SCREEN] ?: false
+    val fakeCrashScreen: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.FAKE_CRASH_SCREEN] ?: false
     }
 
-    val secretCode: Flow<String> = dataStore.data.map { preferences ->
-        preferences[PreferencesKeys.SECRET_CODE]?.trim().orEmpty().ifBlank { "9876" }
+    val secretCode: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.SECRET_CODE]?.trim().orEmpty().ifBlank { "9876" }
+    }
+
+    val isSimRemovalAlarmEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_SIM_REMOVAL_ALARM_ENABLED] ?: true
+    }
+
+    val isLockQuickSettingsEnabled: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_LOCK_QUICK_SETTINGS_ENABLED] ?: false
+    }
+
+    val emergencySmsNumber: Flow<String> = safePreferences.map {
+        it[PreferencesKeys.EMERGENCY_SMS_NUMBER].orEmpty().trim()
+    }
+
+    val isProtectionActive: Flow<Boolean> = safePreferences.map {
+        it[PreferencesKeys.IS_PROTECTION_ACTIVE] ?: false
     }
 
     // =================================================================
     // 4. SETTINGS WRITE UPDATERS
     // =================================================================
 
+    suspend fun setProtectionActive(active: Boolean) {
+        updatePref(PreferencesKeys.IS_PROTECTION_ACTIVE, active)
+    }
+
     suspend fun setThemeMode(mode: String) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.THEME_MODE] = mode.trim().ifBlank { "System" }
-        }
+        updatePref(PreferencesKeys.THEME_MODE, mode.trim().ifBlank { "System" })
     }
 
     suspend fun setBiometricEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_BIOMETRIC_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.IS_BIOMETRIC_ENABLED, enabled)
     }
 
     suspend fun setDetectionSensitivity(sensitivity: Float) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.DETECTION_SENSITIVITY] = sensitivity.coerceIn(0f, 1f)
-        }
+        updatePref(PreferencesKeys.DETECTION_SENSITIVITY, sensitivity.coerceIn(0f, 1f))
     }
 
     suspend fun setAutoDeletePeriod(days: Int) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.AUTO_DELETE_PERIOD] = days.coerceAtLeast(1)
-        }
+        updatePref(PreferencesKeys.AUTO_DELETE_PERIOD, days.coerceAtLeast(1))
     }
 
     suspend fun setAlarmEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_ALARM_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.IS_ALARM_ENABLED, enabled)
     }
 
     suspend fun setVibrationEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_VIBRATION_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.IS_VIBRATION_ENABLED, enabled)
     }
 
     suspend fun setAntiTheftEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.IS_ANTI_THEFT_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.IS_ANTI_THEFT_ENABLED, enabled)
     }
 
     suspend fun setCaptureIntruderPhoto(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.CAPTURE_INTRUDER_PHOTO] = enabled
-        }
+        updatePref(PreferencesKeys.CAPTURE_INTRUDER_PHOTO, enabled)
     }
 
     suspend fun setCameraLens(lens: String) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.CAMERA_LENS] = lens.trim().ifBlank { "Front" }
+        val normalized = when (lens.trim().lowercase()) {
+            "back" -> "Back"
+            "both" -> "Both"
+            else -> "Front"
         }
+        updatePref(PreferencesKeys.CAMERA_LENS, normalized)
     }
 
     suspend fun setPhotosPerAttempt(count: Int) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.PHOTOS_PER_ATTEMPT] = count.coerceIn(1, 2)
-        }
+        updatePref(PreferencesKeys.PHOTOS_PER_ATTEMPT, count.coerceIn(1, 2))
     }
 
     suspend fun setWrongAttemptsBeforeCapture(attempts: Int) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.WRONG_ATTEMPTS_BEFORE_CAPTURE] = attempts.coerceAtLeast(1)
-        }
+        updatePref(PreferencesKeys.WRONG_ATTEMPTS_BEFORE_CAPTURE, attempts.coerceAtLeast(1))
     }
 
     suspend fun setCaptureOnUnlock(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.CAPTURE_ON_UNLOCK] = enabled
-        }
+        updatePref(PreferencesKeys.CAPTURE_ON_UNLOCK, enabled)
     }
 
     suspend fun setNotificationsEnabled(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.NOTIFICATIONS_ENABLED] = enabled
-        }
+        updatePref(PreferencesKeys.NOTIFICATIONS_ENABLED, enabled)
     }
 
     suspend fun setIncludeLocation(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.INCLUDE_LOCATION] = enabled
-        }
+        updatePref(PreferencesKeys.INCLUDE_LOCATION, enabled)
     }
 
     suspend fun setHideAppIcon(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.HIDE_APP_ICON] = enabled
-        }
+        updatePref(PreferencesKeys.HIDE_APP_ICON, enabled)
     }
 
     suspend fun setFakeCrashScreen(enabled: Boolean) {
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.FAKE_CRASH_SCREEN] = enabled
-        }
+        updatePref(PreferencesKeys.FAKE_CRASH_SCREEN, enabled)
     }
 
     suspend fun setSecretCode(code: String) {
-        val cleaned = code.trim().ifBlank { "9876" }
-        dataStore.edit { preferences ->
-            preferences[PreferencesKeys.SECRET_CODE] = cleaned
-        }
+        val cleaned = code.trim().filter { it.isDigit() }
+        require(cleaned.length in 4..8) { "Secret code must be 4 to 8 digits" }
+        updatePref(PreferencesKeys.SECRET_CODE, cleaned)
+    }
+
+    suspend fun setSimRemovalAlarmEnabled(enabled: Boolean) {
+        updatePref(PreferencesKeys.IS_SIM_REMOVAL_ALARM_ENABLED, enabled)
+    }
+
+    suspend fun setLockQuickSettingsEnabled(enabled: Boolean) {
+        updatePref(PreferencesKeys.IS_LOCK_QUICK_SETTINGS_ENABLED, enabled)
+    }
+
+    suspend fun setEmergencySmsNumber(number: String) {
+        val cleaned = number.trim().filterIndexed { index, ch -> ch.isDigit() || (index == 0 && ch == '+') }
+        updatePref(PreferencesKeys.EMERGENCY_SMS_NUMBER, cleaned)
     }
 }
